@@ -1,5 +1,6 @@
 import { ProgrammerApp } from './app/core.js';
 import { loadSpiflashDatabase } from './chips.js';
+import { detectLanguage } from './i18n.js';
 import './app/connection.js';
 import './app/chip.js';
 import './app/hex-editor.js';
@@ -21,3 +22,10 @@ if (chipDbInfo.ok) {
 } else {
   app.log(`spiflash 芯片库加载失败，仅使用内置型号: ${chipDbInfo.error}`);
 }
+
+// Follow system language changes only until the user picks a language manually.
+window.addEventListener('languagechange', () => {
+  let manual = false;
+  try { manual = !!localStorage.getItem('ch552.lang'); } catch (err) {}
+  if (!manual) app.setLanguage(detectLanguage(), { persist: false, silent: true });
+});

@@ -1,5 +1,6 @@
 import { ProgrammerApp } from './core.js';
 import { CHIP_DATABASE } from '../chips.js';
+import { applyLanguage } from '../i18n.js';
 
 // Workspace tabs, dropdowns and chip selection modal.
 Object.assign(ProgrammerApp.prototype, {
@@ -72,6 +73,27 @@ Object.assign(ProgrammerApp.prototype, {
     this.log(`USB 调试选项已${this.showUsbDebug ? '显示' : '隐藏'}。`);
   },
 
+  setLanguage(lang, opts = {}) {
+    const next = lang === 'en' ? 'en' : 'zh';
+    this.language = next;
+    applyLanguage(next);
+    if (opts.persist !== false) {
+      try { localStorage.setItem('ch552.lang', next); } catch (err) {}
+    }
+    if (!opts.silent) {
+      this.log(next === 'zh' ? '界面语言已切换为中文。' : 'UI language switched to English.');
+    }
+    if (!this.busy) {
+      document.getElementById('progressText').textContent = next === 'en' ? 'Ready (Idle)' : '就绪 (Idle)';
+      document.getElementById('speedInstantLabel').textContent = next === 'en' ? 'Now: 0.0 KiB/s' : '瞬时: 0.0 KiB/s';
+      document.getElementById('speedAvgLabel').textContent = next === 'en' ? 'Avg: 0.0' : '均值: 0.0';
+    }
+    const chipModal = document.getElementById('chipModal');
+    if (chipModal && !chipModal.classList.contains('hidden')) {
+      this.renderChipDatabaseList();
+    }
+  },
+
   toggleDropdown(id) {
     const el = document.getElementById(id);
     const hidden = el.classList.contains('hidden');
@@ -109,7 +131,11 @@ Object.assign(ProgrammerApp.prototype, {
     });
 
     const count = document.getElementById('chipDbCount');
-    if (count) count.textContent = `显示 ${filtered.length} / ${CHIP_DATABASE.length} 个型号`;
+    if (count) {
+      count.textContent = this.language === 'en'
+        ? `Showing ${filtered.length} / ${CHIP_DATABASE.length} parts`
+        : `显示 ${filtered.length} / ${CHIP_DATABASE.length} 个型号`;
+    }
 
     container.innerHTML = filtered.map(c => {
       const badge = c.type === 'I2C'
@@ -124,7 +150,7 @@ Object.assign(ProgrammerApp.prototype, {
             ${badge}
             <div>
               <div class="font-bold text-slate-800">${c.name}</div>
-              <div class="text-[11px] text-slate-500">厂商: ${c.vendor} ${c.jedec ? `| JEDEC: 0x${c.jedec.toString(16).toUpperCase()}` : ''}</div>
+              <div class="text-[11px] text-slate-500">${this.language === 'en' ? 'Vendor' : '厂商'}: ${c.vendor} ${c.jedec ? `| JEDEC: 0x${c.jedec.toString(16).toUpperCase()}` : ''}</div>
             </div>
           </div>
           <div class="text-right mono text-slate-600">

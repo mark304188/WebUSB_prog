@@ -1,4 +1,5 @@
 import { CHIP_DATABASE } from '../chips.js';
+import { detectLanguage } from '../i18n.js';
 import { CH552HighSpeedDriver } from '../driver.js';
 
 // Main application controller. Behaviour is composed from the modules
@@ -24,8 +25,12 @@ export class ProgrammerApp {
 
     this.activeViewTab = 'hex'; // 'hex' | 'oob' | 'sniffer' | 'ep0'
     this.showUsbDebug = false;  // USB 抓包 / EP0 诊断默认隐藏
+    this.oobMode = 'ondie';     // 'ondie' | 'separate' | 'physical'
+    this.language = detectLanguage();
     this.modifiedSet = new Set();
     this.mismatchSet = new Set();
+    this.oobMismatchSet = new Set();
+    this._nandEccState = null;
 
     this.selectedOffset = 0;
     this.nibbleIndex = 0;
@@ -39,6 +44,7 @@ export class ProgrammerApp {
     this.initEvents();
     this.selectChipPreset(this.currentChip, false);
     this.initWelcomeLogs();
+    this.setLanguage(this.language, { persist: false, silent: true });
   }
 
   get activeBuffer() {
@@ -214,12 +220,31 @@ export class ProgrammerApp {
     const totalElapsedSec = Math.max(0.001, (performance.now() - startTime) / 1000);
     const avgKib = (doneBytes / 1024) / totalElapsedSec;
     const instKib = lastChunkTimeMs > 0 ? ((lastChunkBytes / 1024) / (lastChunkTimeMs / 1000)) : avgKib;
+    const actionEn = {
+      '读取 I2C': 'Read I2C',
+      '满速读 NOR': 'Read NOR',
+      '满速读 NAND': 'Read NAND',
+      '擦除 I2C': 'Erase I2C',
+      '加速擦除 NOR': 'Erase NOR',
+      '块擦除 NAND': 'Erase NAND',
+      '烧录 I2C': 'Program I2C',
+      '满速写 NOR': 'Program NOR',
+      '满速写 NAND': 'Program NAND',
+      '校验 I2C': 'Verify I2C',
+      '满速校验 NOR': 'Verify NOR',
+      '满速校验 NAND': 'Verify NAND',
+      '基准测试 读': 'Benchmark read',
+      '基准测试 写': 'Benchmark write'
+    };
+    const action = this.language === 'en' ? (actionEn[actionTitle] || actionTitle) : actionTitle;
 
     document.getElementById('progressBar').style.width = `${pct}%`;
     document.getElementById('progressText').textContent =
-      `${actionTitle}: ${pct}% (${this.formatByteSize(doneBytes)} / ${this.formatByteSize(totalBytes)})`;
-    document.getElementById('speedInstantLabel').textContent = `瞬时: ${instKib.toFixed(1)} KiB/s`;
-    document.getElementById('speedAvgLabel').textContent = `均值: ${avgKib.toFixed(1)}`;
+      `${action}: ${pct}% (${this.formatByteSize(doneBytes)} / ${this.formatByteSize(totalBytes)})`;
+    document.getElementById('speedInstantLabel').textContent =
+      this.language === 'en' ? `Now: ${instKib.toFixed(1)} KiB/s` : `瞬时: ${instKib.toFixed(1)} KiB/s`;
+    document.getElementById('speedAvgLabel').textContent =
+      this.language === 'en' ? `Avg: ${avgKib.toFixed(1)}` : `均值: ${avgKib.toFixed(1)}`;
   }
 
   abortOperation() {

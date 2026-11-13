@@ -272,6 +272,16 @@
             <span id="connectBtnLabel">连接设备</span>
           </button>
 
+          <!-- Language -->
+          <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200">
+            <span class="text-slate-600 font-medium">语言 / Language</span>
+            <div class="relative flex w-[76px] bg-slate-200 rounded-full p-0.5 text-[10px] font-semibold select-none">
+              <span id="langThumb" class="absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-white shadow transition-transform"></span>
+              <button id="langZhBtn" type="button" onclick="app.setLanguage('zh')" class="relative z-10 flex-1 py-0.5 rounded-full">中</button>
+              <button id="langEnBtn" type="button" onclick="app.setLanguage('en')" class="relative z-10 flex-1 py-0.5 rounded-full">EN</button>
+            </div>
+          </div>
+
           <!-- USB Debug Visibility -->
           <label class="flex items-center justify-between gap-2 cursor-pointer pt-1.5 border-t border-slate-200">
             <span class="text-slate-600 font-medium">显示 USB 调试选项</span>
