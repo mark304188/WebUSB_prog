@@ -209,10 +209,10 @@
   </div>
 
   <!-- Main Workspace Split: Left Chip Panel + Right Editor/Log Area -->
-  <div class="flex-1 flex overflow-hidden p-1.5 gap-2">
+  <div class="flex-1 flex overflow-hidden p-1.5 gap-2 max-md:flex-col max-md:overflow-y-auto">
 
     <!-- LEFT PANEL: Chip Info, Protocol Config & ZIF Socket Visualizer -->
-    <aside class="w-72 shrink-0 flex flex-col gap-2 overflow-y-auto pt-2 pr-0.5">
+    <aside class="w-72 shrink-0 flex flex-col gap-2 overflow-y-auto pt-2 pr-0.5 max-md:w-full max-md:shrink-0 max-md:overflow-visible">
 
       <!-- Device Connection GroupBox -->
       <div class="group-box p-2.5 shadow-2xs">
@@ -543,7 +543,7 @@
     </aside>
 
     <!-- RIGHT WORKSPACE: Hex Editor Tabs, Live Speed Telemetry Bar & Bottom Log Console -->
-    <main class="flex-1 flex flex-col overflow-hidden gap-1.5">
+    <main class="flex-1 flex flex-col overflow-hidden gap-1.5 max-md:h-[78vh] max-md:w-full max-md:flex-none max-md:min-h-0 max-md:shrink-0">
 
       <!-- Top Editor Card -->
       <div class="flex-1 bg-white border border-slate-300 rounded-md shadow-2xs flex flex-col overflow-hidden">
@@ -569,7 +569,7 @@
           </div>
 
           <!-- Hex Editor Quick Actions -->
-          <div class="flex items-center gap-1.5 pb-1 text-xs">
+          <div class="flex items-center gap-1.5 pb-1 text-xs flex-wrap">
             <div class="flex items-center bg-white border border-slate-300 rounded overflow-hidden">
               <span class="px-1.5 text-[11px] text-slate-400 mono">0x</span>
               <input id="gotoAddrInput" type="text" placeholder="000000" onkeydown="if(event.key==='Enter') app.gotoAddress()" class="w-16 py-0.5 text-xs mono focus:outline-none" />
@@ -720,7 +720,7 @@
 
       <!-- Bottom Log Console (AsProgrammer Style) -->
       <div class="h-44 bg-white border border-slate-300 rounded-md shadow-2xs flex flex-col overflow-hidden shrink-0">
-        <div class="bg-slate-100 border-b border-slate-200 px-2.5 py-1 flex items-center justify-between text-[11px] text-slate-600">
+        <div class="bg-slate-100 border-b border-slate-200 px-2.5 py-1 flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-600">
           <div class="flex items-center gap-3">
             <span class="font-semibold">烧录器输出日志 (Programmer Console)</span>
             <span id="capsSummaryText" class="mono text-[10px] text-slate-500">CAPS: 等待连接...</span>
