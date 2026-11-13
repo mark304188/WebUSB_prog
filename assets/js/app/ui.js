@@ -1,0 +1,124 @@
+import { ProgrammerApp } from './core.js';
+import { CHIP_DATABASE } from '../chips.js';
+
+// Workspace tabs, dropdowns and chip selection modal.
+Object.assign(ProgrammerApp.prototype, {
+  switchWorkspaceTab(tab) {
+    this.activeViewTab = tab;
+    const hexView = document.getElementById('viewHexEditor');
+    const snifferView = document.getElementById('viewPacketSniffer');
+    const ep0View = document.getElementById('viewEp0Diag');
+
+    const tabButtons = {
+      hex: document.getElementById('tabMainMem'),
+      oob: document.getElementById('tabOobMem'),
+      sniffer: document.getElementById('tabSniffer'),
+      ep0: document.getElementById('tabEp0')
+    };
+
+    Object.entries(tabButtons).forEach(([k, btn]) => {
+      if (k === tab) {
+        btn.className = k === 'sniffer'
+          ? 'px-3 py-1.5 rounded-t border border-b-0 border-slate-300 bg-slate-950 text-emerald-400 font-semibold -mb-px flex items-center gap-1.5'
+          : 'px-3 py-1.5 rounded-t border border-b-0 border-slate-300 bg-white text-blue-700 font-semibold -mb-px flex items-center gap-1';
+      } else {
+        btn.className = 'px-3 py-1.5 rounded-t border border-transparent text-slate-600 hover:text-slate-900 flex items-center gap-1';
+      }
+    });
+
+    hexView.classList.add('hidden');
+    snifferView.classList.add('hidden');
+    ep0View.classList.add('hidden');
+
+    if (tab === 'hex' || tab === 'oob') {
+      hexView.classList.remove('hidden');
+      document.getElementById('hexHeaderAddrLabel').textContent = tab === 'oob' ? 'OOB Offset' : 'Address';
+      this.selectedOffset = 0;
+      this.setupHexVirtualScroll();
+      this.updateCursorStats(false);
+    } else if (tab === 'sniffer') {
+      snifferView.classList.remove('hidden');
+    } else if (tab === 'ep0') {
+      ep0View.classList.remove('hidden');
+    }
+  },
+
+  toggleDropdown(id) {
+    const el = document.getElementById(id);
+    const hidden = el.classList.contains('hidden');
+    this.closeDropdowns();
+    if (hidden) el.classList.remove('hidden');
+  },
+
+  closeDropdowns() {
+    document.getElementById('writeMenu').classList.add('hidden');
+    document.getElementById('lockMenu').classList.add('hidden');
+  },
+
+  openChipSearchModal() {
+    document.getElementById('chipModal').classList.remove('hidden');
+    this.renderChipDatabaseList();
+    document.getElementById('chipModalFilter').focus();
+  },
+
+  closeChipSearchModal() {
+    document.getElementById('chipModal').classList.add('hidden');
+  },
+
+  renderChipDatabaseList() {
+    const q = document.getElementById('chipModalFilter').value.trim().toLowerCase();
+    const cat = document.getElementById('chipModalCategory').value;
+    const container = document.getElementById('chipDbListContainer');
+
+    const filtered = CHIP_DATABASE.filter(c => {
+      if (cat !== 'ALL' && c.type !== cat) return false;
+      const jedecHex = c.jedec ? c.jedec.toString(16).toLowerCase() : '';
+      if (q && !c.name.toLowerCase().includes(q) && !c.vendor.toLowerCase().includes(q) && !jedecHex.includes(q)) return false;
+      return true;
+    });
+
+    container.innerHTML = filtered.map(c => {
+      const badge = c.type === 'I2C'
+        ? '<span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">I2C 24Cxx</span>'
+        : (c.type === 'SPI_NOR'
+          ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">SPI NOR</span>'
+          : '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">SPI NAND</span>');
+
+      return `
+        <div onclick="app.pickChipFromModal('${c.name}')" class="px-4 py-2.5 hover:bg-blue-50 cursor-pointer flex items-center justify-between transition">
+          <div class="flex items-center gap-3">
+            ${badge}
+            <div>
+              <div class="font-bold text-slate-800">${c.name}</div>
+              <div class="text-[11px] text-slate-500">厂商: ${c.vendor} ${c.jedec ? `| JEDEC: 0x${c.jedec.toString(16).toUpperCase()}` : ''}</div>
+            </div>
+          </div>
+          <div class="text-right mono text-slate-600">
+            <div class="font-semibold">${this.formatBits(c.size)} (${this.formatByteSize(c.size)})</div>
+            <div class="text-[11px] text-slate-400">Page: ${c.page}B ${c.oob ? `+ OOB ${c.oob}B` : ''}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  },
+
+  pickChipFromModal(name) {
+    const chip = CHIP_DATABASE.find(c => c.name === name);
+    if (chip) {
+      this.selectChipPreset(chip);
+      this.closeChipSearchModal();
+    }
+  },
+
+  async searchDatasheet() {
+    // No external search host is baked in. Copy the model so it can be looked
+    // up in an offline datasheet library or a user-provided service.
+    const model = this.currentChip.name.split('[')[0].trim();
+    try {
+      await navigator.clipboard.writeText(model);
+      this.log(`已复制芯片型号 "${model}"，可在本地数据手册库中检索。`);
+    } catch (err) {
+      this.log(`芯片型号: ${model}（剪贴板不可用，请手动复制）`);
+    }
+  }
+});

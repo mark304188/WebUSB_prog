@@ -1,0 +1,14 @@
+{
+  "name": "ch552-webusb-programmer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CH552 WebUSB SPI NOR / SPI NAND / I2C 24Cxx programmer UI",
+  "scripts": {
+    "build:css": "tailwindcss -i ./assets/css/tailwind.source.css -o ./assets/css/tailwind.css --minify && node tools/postbuild-css.mjs",
+    "watch:css": "tailwindcss -i ./assets/css/tailwind.source.css -o ./assets/css/tailwind.css --watch",
+    "serve": "npx --yes serve ."
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}

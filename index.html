@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="CH552 WebUSB SPI NOR / SPI NAND / I2C 24Cxx 编程器上位机" />
+  <title>CH552 WebUSB 烧录器上位机 - 满速流水线优化版 (SPI NOR / SPI NAND / I2C 24Cxx)</title>
+  <link rel="stylesheet" href="./assets/css/tailwind.css" />
+  <link rel="stylesheet" href="./assets/css/fonts.css" />
+  <link rel="stylesheet" href="./assets/css/app.css" />
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col">
+
+  <!-- Hidden File Input -->
+  <input type="file" id="fileInput" class="hidden" accept=".bin,.rom,.hex,.img,*/*" />
+
+  <!-- Top Application Title & High-Speed Pipeline Header -->
+  <header class="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white px-3 py-1.5 flex items-center justify-between shadow-sm shrink-0 border-b border-slate-700">
+    <div class="flex items-center gap-2.5">
+      <div class="w-6 h-6 rounded bg-emerald-500 flex items-center justify-center font-bold text-xs shadow-inner mono text-slate-950">
+        CSP
+      </div>
+      <div class="flex items-baseline gap-2">
+        <h1 class="font-semibold text-sm tracking-tight">CH552 WebUSB 烧录器上位机</h1>
+        <span class="text-[11px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.2 rounded mono">
+          URB 流水线满速引擎 (660+ KiB/s)
+        </span>
+      </div>
+    </div>
+
+    <!-- Hardware / Simulation Connection Controls -->
+    <div class="flex items-center gap-2">
+      <!-- Mode Selector -->
+      <div class="flex items-center bg-slate-950/90 p-0.5 rounded border border-slate-700 text-xs">
+        <button id="modeRealBtn" onclick="app.setDriverMode('webusb')" class="px-2.5 py-1 rounded transition font-medium flex items-center gap-1.5 bg-blue-600 text-white">
+          <span class="w-2 h-2 rounded-full bg-blue-200"></span>
+          真实 WebUSB 硬件
+        </button>
+        <button id="modeSimBtn" onclick="app.setDriverMode('mock')" class="px-2.5 py-1 rounded transition font-medium flex items-center gap-1.5 text-slate-300 hover:text-white">
+          <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+          满速硬件仿真器 (含带宽模型)
+        </button>
+      </div>
+
+      <!-- Connection Status Badge -->
+      <div id="connBadge" class="flex items-center gap-1.5 bg-slate-950 border border-slate-700 px-2.5 py-1 rounded text-xs mono">
+        <span id="connDot" class="w-2 h-2 rounded-full bg-rose-500"></span>
+        <span id="connText" class="text-slate-300">未连接设备</span>
+      </div>
+
+      <!-- Connect / Disconnect Button -->
+      <button id="connectBtn" onclick="app.toggleConnect()" class="bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-xs font-semibold px-3 py-1.5 rounded shadow flex items-center gap-1.5 transition">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+        <span id="connectBtnLabel">连接设备</span>
+      </button>
+
+      <!-- EP0 Status Diagnostic Button -->
+      <button onclick="app.switchWorkspaceTab('ep0'); app.queryEp0Diag();" title="读取 EP0 厂商状态与 40 位芯片唯一 UID (bRequest=0x42)" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs px-2.5 py-1.5 rounded transition flex items-center gap-1">
+        <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg>
+        <span>EP0 诊断</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Classic AsProgrammer Icon Toolbar + High-Speed Pipeline Tuning Bar -->
+  <div class="bg-gradient-to-b from-[#f8fafc] to-[#e2e8f0] border-b border-slate-300 px-2 py-1 flex items-center gap-1 flex-wrap shrink-0 shadow-2xs">
+    
+    <!-- New / Fill Buffer -->
+    <button onclick="app.clearBufferPrompt()" class="tb-btn" title="新建/清空主存储器缓冲区 (填充 0xFF / 0x00 / 随机值)">
+      <svg class="w-6 h-6 text-slate-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="#fff"/>
+        <polyline points="14 2 14 8 20 8"/>
+      </svg>
+      <span class="text-[11px] font-medium text-slate-700 mt-0.5">清空</span>
+    </button>
+
+    <!-- Open File -->
+    <button onclick="document.getElementById('fileInput').click()" class="tb-btn" title="打开本地固件文件 (.bin / .hex / .rom)，支持直接拖入窗口">
+      <svg class="w-6 h-6 text-amber-600" viewBox="0 0 24 24" fill="#fbbf24" stroke="#b45309" stroke-width="1.6">
+        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+        <path d="M12 11v6m0 0l-3-3m3 3l3-3" stroke="#15803d" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <span class="text-[11px] font-medium text-slate-700 mt-0.5">打开</span>
+    </button>
+
+    <!-- Save File -->
+    <button onclick="app.saveBufferToFile()" class="tb-btn" title="保存当前主缓冲区到本地 .bin 文件">
+      <svg class="w-6 h-6 text-blue-700" viewBox="0 0 24 24" fill="#60a5fa" stroke="#1d4ed8" stroke-width="1.6">
+        <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+        <polyline points="17 21 17 13 7 13 7 21" fill="#fff"/>
+        <polyline points="7 3 7 8 15 8" fill="#e2e8f0"/>
+      </svg>
+      <span class="text-[11px] font-medium text-slate-700 mt-0.5">保存</span>
+    </button>
+
+    <div class="h-8 w-[1px] bg-slate-300 mx-0.5"></div>
+
+    <!-- Read IC -->
+    <button id="btnRead" onclick="app.readChip()" class="tb-btn" title="满速读取芯片数据到主缓冲区 (Read)">
+      <div class="relative">
+        <svg class="w-6 h-6 text-slate-700" viewBox="0 0 24 24" fill="#475569" stroke="#1e293b" stroke-width="1.5">
+          <rect x="6" y="6" width="12" height="12" rx="1"/>
+          <path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" stroke="#64748b" stroke-width="2"/>
+        </svg>
+        <svg class="w-4 h-4 text-emerald-500 absolute -top-1 -right-1 drop-shadow" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2l7 7h-4v7h-6V9H5l7-7z"/>
+        </svg>
+      </div>
+      <span class="text-[11px] font-medium text-slate-700 mt-0.5">读取</span>
+    </button>
+
+    <!-- Write / Program IC with Options Dropdown -->
+    <div class="relative flex items-center">
+      <button id="btnWrite" onclick="app.writeChip()" class="tb-btn pr-1" title="将缓冲区数据高速烧录写入到芯片 (Program)">
+        <div class="relative">
+          <svg class="w-6 h-6 text-slate-700" viewBox="0 0 24 24" fill="#475569" stroke="#1e293b" stroke-width="1.5">
+            <rect x="6" y="6" width="12" height="12" rx="1"/>
+            <path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" stroke="#64748b" stroke-width="2"/>
+          </svg>
+          <svg class="w-4 h-4 text-blue-600 absolute -top-1 -right-1 drop-shadow" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 22l-7-7h4V8h6v7h4l-7 7z"/>
+          </svg>
+        </div>
+        <span class="text-[11px] font-medium text-slate-700 mt-0.5">写入</span>
+      </button>
+      <button onclick="app.toggleDropdown('writeMenu')" class="h-11 px-1 hover:bg-slate-200 rounded-r text-slate-600 text-xs flex items-center" title="烧录流程选项">
+        ▾
+      </button>
+      <!-- Write Dropdown Menu -->
+      <div id="writeMenu" class="hidden absolute top-12 left-0 z-40 bg-white border border-slate-300 rounded-md shadow-xl py-2 px-3 w-64 text-xs space-y-1.5">
+        <div class="font-semibold text-slate-600 border-b pb-1">写入自动流程配置</div>
+        <label class="flex items-center gap-2 cursor-pointer py-0.5">
+          <input type="checkbox" id="chkAutoErase" checked class="rounded text-blue-600" />
+          <span>写入前自动擦除 (NOR / NAND)</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer py-0.5">
+          <input type="checkbox" id="chkAutoVerify" checked class="rounded text-blue-600" />
+          <span>写入后自动满速校验 (Verify)</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer py-0.5">
+          <input type="checkbox" id="chkUseHwAccel" checked class="rounded text-blue-600" />
+          <span>启用固件硬件加速 (0x23/0x24/0x27)</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer py-0.5">
+          <input type="checkbox" id="chkLowSpeedHandshake" checked class="rounded text-blue-600" />
+          <span>操作前先低速握手再切 12MHz</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Erase IC -->
+    <button id="btnErase" onclick="app.eraseChip()" class="tb-btn" title="擦除芯片 (NOR 硬件加速扇区擦除 / NAND 块擦除 / I2C 填 0xFF)">
+      <div class="relative">
+        <svg class="w-6 h-6 text-slate-700" viewBox="0 0 24 24" fill="#475569" stroke="#1e293b" stroke-width="1.5">
+          <rect x="6" y="6" width="12" height="12" rx="1"/>
+          <path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" stroke="#64748b" stroke-width="2"/>
+        </svg>
+        <svg class="w-4 h-4 text-rose-600 absolute -top-1 -right-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+          <path d="M6 6l12 12M6 18L18 6" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <span class="text-[11px] font-medium text-slate-700 mt-0.5">擦除</span>
+    </button>
+
+    <!-- Blank Check -->
+    <button id="btnBlank" onclick="app.blankCheckChip()" class="tb-btn" title="查空检查：满速读取并检查是否全为 0xFF">
+      <div class="relative">
+        <svg class="w-6 h-6 text-slate-700" viewBox="0 0 24 24" fill="#475569" stroke="#1e293b" stroke-width="1.5">
+          <rect x="6" y="6" width="12" height="12" rx="1"/>
+          <path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" stroke="#64748b" stroke-width="2"/>
+        </svg>
+        <svg class="w-4 h-4 text-emerald-500 absolute -top-1 -right-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+          <polyline points="20 6 9 17 4 12" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <span class="text-[11px] font-medium text-slate-700 mt-0.5">查空</span>
+    </button>
+
+    <!-- Verify IC -->
+    <button id="btnVerify" onclick="app.verifyChip()" class="tb-btn" title="满速校验：比对芯片数据与当前缓冲区，高亮首处差异并定位">
+      <div class="relative">
+        <svg class="w-6 h-6 text-slate-700" viewBox="0 0 24 24" fill="#475569" stroke="#1e293b" stroke-width="1.5">
+          <rect x="6" y="6" width="12" height="12" rx="1"/>
+          <path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" stroke="#64748b" stroke-width="2"/>
+        </svg>
+        <span class="absolute -top-1.5 -right-1 bg-emerald-600 text-white font-bold text-[10px] px-1 rounded leading-tight">=</span>
+      </div>
+      <span class="text-[11px] font-medium text-slate-700 mt-0.5">校验</span>
+    </button>
+
+    <!-- Read ID / Probe -->
+    <button id="btnDetect" onclick="app.detectChip()" class="tb-btn" title="读取 JEDEC ID (9Fh) 或扫描 I2C 总线地址 (0x50~0x57)">
+      <div class="relative">
+        <svg class="w-6 h-6 text-slate-700" viewBox="0 0 24 24" fill="#475569" stroke="#1e293b" stroke-width="1.5">
+          <rect x="6" y="6" width="12" height="12" rx="1"/>
+          <path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" stroke="#64748b" stroke-width="2"/>
+        </svg>
+        <span class="absolute -top-1.5 -right-1 bg-emerald-500 text-white font-bold text-[11px] px-1 rounded-full leading-tight">?</span>
+      </div>
+      <span class="text-[11px] font-medium text-slate-700 mt-0.5">读ID/检测</span>
+    </button>
+
+    <!-- Status Reg / Unprotect / GPIO Control Dropdown -->
+    <div class="relative flex items-center">
+      <button onclick="app.toggleDropdown('lockMenu')" class="tb-btn pr-1" title="状态寄存器读写 / 块保护解锁 / WP & HOLD 引脚控制">
+        <svg class="w-6 h-6 text-slate-700" viewBox="0 0 24 24" fill="#94a3b8" stroke="#334155" stroke-width="1.7">
+          <rect x="5" y="11" width="14" height="10" rx="2"/>
+          <path d="M8 11V7a4 4 0 0 1 8 0v1" fill="none"/>
+        </svg>
+        <span class="text-[11px] font-medium text-slate-700 mt-0.5">保护/寄存器</span>
+      </button>
+      <button onclick="app.toggleDropdown('lockMenu')" class="h-11 px-1 hover:bg-slate-200 rounded-r text-slate-600 text-xs flex items-center">
+        ▾
+      </button>
+      <div id="lockMenu" class="hidden absolute top-12 left-0 z-40 bg-white border border-slate-300 rounded-md shadow-xl py-1.5 w-64 text-xs">
+        <button onclick="app.unlockChipProtection(); app.closeDropdowns();" class="w-full text-left px-3 py-1.5 hover:bg-blue-50 flex items-center justify-between">
+          <span class="font-medium text-blue-700">一键解除全片写保护 (Unprotect)</span>
+          <span class="mono text-[10px] text-slate-400">SR/A0h=00</span>
+        </button>
+        <button onclick="app.readStatusRegisters(); app.closeDropdowns();" class="w-full text-left px-3 py-1.5 hover:bg-blue-50 flex items-center justify-between">
+          <span>读取全部状态/特征寄存器</span>
+          <span class="mono text-[10px] text-slate-400">05/35/15/0Fh</span>
+        </button>
+        <div class="border-t my-1"></div>
+        <div class="px-3 py-1 text-[11px] font-semibold text-slate-500">GPIO 引脚直接驱动 (0x30/0x31)</div>
+        <div class="px-3 py-1 flex items-center justify-between">
+          <span>Pin 0 (P3.2 <b class="mono">/WP</b>):</span>
+          <div class="flex gap-1">
+            <button onclick="app.setGpioPin(0, 1)" class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded hover:bg-emerald-200 font-medium">高(1)</button>
+            <button onclick="app.setGpioPin(0, 0)" class="px-2 py-0.5 bg-rose-100 text-rose-800 rounded hover:bg-rose-200 font-medium">低(0)</button>
+            <button onclick="app.readGpioPin(0)" class="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded hover:bg-slate-200">读</button>
+          </div>
+        </div>
+        <div class="px-3 py-1 flex items-center justify-between">
+          <span>Pin 1 (P3.4 <b class="mono">/HOLD</b>):</span>
+          <div class="flex gap-1">
+            <button onclick="app.setGpioPin(1, 1)" class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded hover:bg-emerald-200 font-medium">高(1)</button>
+            <button onclick="app.setGpioPin(1, 0)" class="px-2 py-0.5 bg-rose-100 text-rose-800 rounded hover:bg-rose-200 font-medium">低(0)</button>
+            <button onclick="app.readGpioPin(1)" class="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded hover:bg-slate-200">读</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="h-8 w-[1px] bg-slate-300 mx-0.5"></div>
+
+    <!-- Stop / Abort Button -->
+    <button id="btnStop" onclick="app.abortOperation()" disabled class="tb-btn" title="立即中止当前正在执行的流式读写/擦除任务">
+      <svg class="w-6 h-6" viewBox="0 0 24 24">
+        <polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2" fill="#dc2626" stroke="#991b1b" stroke-width="1.5"/>
+        <path d="M9 13V8a1 1 0 012 0v4m0 0V7a1 1 0 012 0v5m0 0V8a1 1 0 012 0v6a4 4 0 01-4 4h-1a4 4 0 01-3.5-2l-1.2-2.4a1 1 0 011.7-1L9 13z" fill="#fff"/>
+      </svg>
+      <span class="text-[11px] font-medium text-rose-700 mt-0.5">停止</span>
+    </button>
+
+    <!-- Right-Side High-Speed WebUSB Pipeline Tuning Bar -->
+    <div class="ml-auto flex items-center gap-2 bg-slate-200/80 border border-slate-300 rounded-md px-2.5 py-1 text-xs">
+      <div class="flex items-center gap-1" title="单次流式/加速指令下发的数据块粒度，彻底消除 64B JS 切片循环">
+        <span class="text-[11px] font-semibold text-slate-600">指令块粒度:</span>
+        <select id="selChunkSize" class="bg-white border border-slate-300 rounded px-1.5 py-0.5 mono text-[11px] font-semibold text-blue-700">
+          <option value="65536">64 KiB (标准高速)</option>
+          <option value="131072">128 KiB (大块突发)</option>
+          <option value="262144" selected>256 KiB (满速推荐)</option>
+        </select>
+      </div>
+
+      <div class="h-4 w-[1px] bg-slate-300"></div>
+
+      <div class="flex items-center gap-1" title="使用 Promise.all 同时向 OS 内核提交多个 64KiB transferIn 请求，消除 URB 切换空窗">
+        <span class="text-[11px] font-semibold text-slate-600">URB 并发队列:</span>
+        <select id="selUrbDepth" class="bg-white border border-slate-300 rounded px-1.5 py-0.5 mono text-[11px] font-semibold text-emerald-700">
+          <option value="4" selected>4x 并发预挂起 (满速)</option>
+          <option value="8">8x 深度流水线</option>
+          <option value="2">2x 双缓冲队列</option>
+          <option value="1">1x 串行模式</option>
+        </select>
+      </div>
+
+      <div class="h-4 w-[1px] bg-slate-300 hidden xl:block"></div>
+
+      <div class="hidden xl:flex items-center gap-1" title="高速读写时仅记录命令帧摘要，避免百萬级 DOM/Hex 格式化引发浏览器 GC 卡顿">
+        <span class="text-[11px] text-slate-600">抓包策略:</span>
+        <select id="selSnifferMode" class="bg-white border border-slate-300 rounded px-1.5 py-0.5 text-[11px] text-slate-700">
+          <option value="cmd_only" selected>仅命令头 (零GC阻塞)</option>
+          <option value="all">完整帧抓包 (调试用)</option>
+          <option value="off">关闭抓包</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Workspace Split: Left Chip Panel + Right Editor/Log Area -->
+  <div class="flex-1 flex overflow-hidden p-1.5 gap-2">
+
+    <!-- LEFT PANEL: Chip Info, Protocol Config & ZIF Socket Visualizer -->
+    <aside class="w-72 shrink-0 flex flex-col gap-2 overflow-y-auto pr-0.5">
+
+      <!-- Chip Information GroupBox -->
+      <div class="group-box p-2.5 shadow-2xs">
+        <span class="group-box-title">芯片信息</span>
+
+        <!-- Selected Chip Name Box with PDF Icon -->
+        <div class="relative flex items-center bg-white border border-slate-300 rounded px-2 py-1.5 mb-2 shadow-2xs">
+          <input id="chipNameInput" type="text" value="W25Q64JV [3.3V]" readonly class="w-full text-center font-bold text-xs text-slate-800 bg-transparent focus:outline-none cursor-pointer" onclick="app.openChipSearchModal()" title="点击选择或搜索芯片型号" />
+          <button onclick="app.searchDatasheet()" title="复制芯片型号（用于离线查阅数据手册）" class="text-rose-600 hover:text-rose-700 shrink-0 ml-1">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 2l5 5h-5V4zM8.5 15.5c.8-1.5 1.5-3.2 1.9-4.8.5 1.4 1.3 2.8 2.3 3.8-1.5.3-2.9.6-4.2 1z"/>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Protocol Family Tabs (I2C / SPI NOR / SPI NAND) -->
+        <div class="grid grid-cols-3 gap-1 bg-slate-200/90 p-1 rounded mb-2 text-[11px] font-semibold">
+          <button id="tabTypeI2C" onclick="app.selectChipType('I2C')" class="py-1 rounded transition text-slate-600 hover:text-slate-900">
+            24Cxx I2C
+          </button>
+          <button id="tabTypeNOR" onclick="app.selectChipType('SPI_NOR')" class="py-1 rounded transition bg-white text-blue-700 shadow-2xs font-bold">
+            SPI NOR
+          </button>
+          <button id="tabTypeNAND" onclick="app.selectChipType('SPI_NAND')" class="py-1 rounded transition text-slate-600 hover:text-slate-900">
+            SPI NAND
+          </button>
+        </div>
+
+        <!-- Metadata Details -->
+        <div class="space-y-1.5 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="text-slate-600">类型:</span>
+            <span id="lblChipProtocol" class="font-medium text-slate-800 mono">SPI NOR Flash</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-600">位容量:</span>
+            <span id="lblBitCapacity" class="font-medium text-slate-800 mono">64 Mbits</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-slate-600">厂商:</span>
+            <span id="lblVendor" class="font-medium text-slate-800 uppercase">WINBOND</span>
+          </div>
+
+          <div class="flex items-center justify-between pt-1">
+            <label class="text-slate-600">芯片容量:</label>
+            <div class="flex items-center gap-1">
+              <input id="inpChipSize" type="number" value="8388608" onchange="app.onChipParamEdit()" class="w-28 bg-white border border-slate-300 rounded px-1.5 py-0.5 text-right mono text-xs focus:border-blue-500 focus:outline-none" />
+              <span class="text-slate-600 w-7">字节</span>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <label class="text-slate-600">分页大小:</label>
+            <div class="flex items-center gap-1">
+              <input id="inpPageSize" type="number" value="256" onchange="app.onChipParamEdit()" class="w-28 bg-white border border-slate-300 rounded px-1.5 py-0.5 text-right mono text-xs focus:border-blue-500 focus:outline-none" />
+              <span class="text-slate-600 w-7">字节</span>
+            </div>
+          </div>
+
+          <div id="rowEraseSize" class="flex items-center justify-between">
+            <label class="text-slate-600">擦除扇区/块:</label>
+            <div class="flex items-center gap-1">
+              <input id="inpEraseSize" type="number" value="4096" onchange="app.onChipParamEdit()" class="w-28 bg-white border border-slate-300 rounded px-1.5 py-0.5 text-right mono text-xs focus:border-blue-500 focus:outline-none" />
+              <span class="text-slate-600 w-7">字节</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Search & Detect Buttons -->
+        <div class="grid grid-cols-2 gap-2 mt-2.5 pt-2 border-t border-slate-200">
+          <button onclick="app.openChipSearchModal()" class="bg-gradient-to-b from-white to-slate-100 hover:to-slate-200 border border-slate-300 rounded py-1 text-xs font-medium text-slate-700 shadow-2xs active:translate-y-px">
+            查找型号...
+          </button>
+          <button onclick="app.detectChip()" class="bg-gradient-to-b from-white to-slate-100 hover:to-slate-200 border border-slate-300 rounded py-1 text-xs font-medium text-blue-700 shadow-2xs active:translate-y-px">
+            检测芯片
+          </button>
+        </div>
+      </div>
+
+      <!-- Dynamic Protocol Options Box: I2C Options -->
+      <div id="panelI2cConfig" class="hidden group-box p-2.5 shadow-2xs">
+        <span class="group-box-title">I2C 高级选项 (CMD_I2C_CFG 0x51)</span>
+        <div class="space-y-2 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="text-slate-600">器件地址 (dev7):</span>
+            <select id="i2cDevAddr" onchange="app.syncI2cAddrPins()" class="bg-white border border-slate-300 rounded px-1.5 py-0.5 mono text-xs">
+              <option value="0x50">0x50 (A2=0 A1=0 A0=0)</option>
+              <option value="0x51">0x51 (A2=0 A1=0 A0=1)</option>
+              <option value="0x52">0x52 (A2=0 A1=1 A0=0)</option>
+              <option value="0x53">0x53 (A2=0 A1=1 A0=1)</option>
+              <option value="0x54">0x54 (A2=1 A1=0 A0=0)</option>
+              <option value="0x55">0x55 (A2=1 A1=0 A0=1)</option>
+              <option value="0x56">0x56 (A2=1 A1=1 A0=0)</option>
+              <option value="0x57">0x57 (A2=1 A1=1 A0=1)</option>
+            </select>
+          </div>
+
+          <div class="flex items-center justify-between">
+            <span class="text-slate-600">地址脚电平:</span>
+            <div class="flex items-center gap-2.5 mono">
+              <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="chkA2" onchange="app.updateI2cAddrFromPins()">A2</label>
+              <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="chkA1" onchange="app.updateI2cAddrFromPins()">A1</label>
+              <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="chkA0" onchange="app.updateI2cAddrFromPins()">A0</label>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-[11px] text-slate-500 block">地址字节 (addr_bytes)</label>
+              <select id="i2cAddrBytes" class="w-full bg-white border border-slate-300 rounded px-1.5 py-0.5 mono text-xs">
+                <option value="1" selected>1 Byte (24C01~16)</option>
+                <option value="2">2 Bytes (24C32~1024)</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-500 block">块地址位 (blk_bits)</label>
+              <select id="i2cBlkBits" class="w-full bg-white border border-slate-300 rounded px-1.5 py-0.5 mono text-xs">
+                <option value="0">0 (无块位)</option>
+                <option value="1" selected>1 bit (24C04)</option>
+                <option value="2">2 bits (24C08)</option>
+                <option value="3">3 bits (24C16)</option>
+              </select>
+            </div>
+          </div>
+
+          <button onclick="app.probeI2cBus()" class="w-full bg-gradient-to-b from-white to-slate-100 hover:to-slate-200 border border-slate-300 rounded py-1 text-xs font-medium text-slate-700 shadow-2xs">
+            I2C 总线地址扫描 (0x50~0x57)
+          </button>
+        </div>
+      </div>
+
+      <!-- SPI Configuration Box (Shown for SPI NOR & SPI NAND) -->
+      <div id="panelSpiConfig" class="group-box p-2.5 shadow-2xs">
+        <span class="group-box-title">SPI 硬件配置 (CMD_SET_SPI_CFG)</span>
+        <div class="space-y-2 text-xs">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-[11px] text-slate-500 block">SCK 时钟分频</label>
+              <select id="spiDivSelect" onchange="app.applySpiConfig()" class="w-full bg-white border border-slate-300 rounded px-1.5 py-1 mono text-xs font-semibold text-emerald-700">
+                <option value="2" selected>div=2 (12 MHz 满速)</option>
+                <option value="4">div=4 (6 MHz 默认)</option>
+                <option value="8">div=8 (3 MHz)</option>
+                <option value="16">div=16 (1.5 MHz)</option>
+                <option value="32">div=32 (750 kHz)</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-500 block">SPI 采样模式</label>
+              <select id="spiModeSelect" onchange="app.applySpiConfig()" class="w-full bg-white border border-slate-300 rounded px-1.5 py-1 mono text-xs">
+                <option value="0" selected>Mode 0 (CPOL=0)</option>
+                <option value="1">Mode 3 (CPOL=1)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- NOR 4-Byte Address Option -->
+          <div id="norExtraSettings" class="pt-1 border-t border-slate-200 flex items-center justify-between">
+            <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-slate-600" title="容量 > 16MB (如 W25Q256) 时使用 B7h/13h/12h/DCh 32位地址指令">
+              <input type="checkbox" id="chkNor4ByteAddr" class="rounded text-blue-600" />
+              <span>32位 4字节地址模式 (&gt;16MB)</span>
+            </label>
+            <span class="text-[10px] mono text-slate-400">0x23/0x24</span>
+          </div>
+
+          <!-- NAND Specific Settings -->
+          <div id="nandExtraSettings" class="hidden pt-2 border-t border-slate-200 space-y-1.5">
+            <div class="font-semibold text-[11px] text-amber-700 flex items-center justify-between">
+              <span>SPI NAND 硬件加速 (0x25~0x27)</span>
+              <span class="mono text-[10px]">64页/批</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="text-slate-600">OOB 备用区大小:</span>
+              <div class="flex items-center gap-1">
+                <input id="inpNandOob" type="number" value="64" onchange="app.onNandOobChange()" class="w-16 bg-white border border-slate-300 rounded px-1.5 py-0.5 text-right mono text-xs" />
+                <span>字节</span>
+              </div>
+            </div>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" id="chkNandFastCache" checked class="rounded text-blue-600" />
+              <span>0Bh Fast Read Cache (带 1 Dummy)</span>
+            </label>
+            <div class="grid grid-cols-2 gap-1.5 pt-1">
+              <button onclick="app.unlockChipProtection()" class="bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded py-1 text-[11px] text-amber-900 font-medium">
+                解锁 A0h=0x00
+              </button>
+              <button onclick="app.toggleNandInternalEcc(true)" class="bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded py-1 text-[11px] text-emerald-900 font-medium">
+                开启片上 ECC
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Classic TEXTOOL 8-Pin ZIF Socket Visual Component -->
+      <div class="group-box p-2.5 shadow-2xs flex flex-col items-center">
+        <span class="group-box-title">TEXTOOL 8-Pin 锁紧座引脚映射</span>
+        
+        <svg viewBox="0 0 250 112" class="w-full max-w-[240px] select-none drop-shadow-2xs">
+          <!-- ZIF Lever Arm -->
+          <rect x="175" y="10" width="45" height="6" rx="2" fill="#94a3b8" stroke="#64748b" stroke-width="1"/>
+          <ellipse cx="225" cy="13" rx="18" ry="10" fill="#86a899" stroke="#5f7d70" stroke-width="1.2"/>
+          <!-- Main Green Body -->
+          <rect x="6" y="12" width="188" height="88" rx="12" fill="#8cb0a2" stroke="#5c7d70" stroke-width="1.5"/>
+          <rect x="12" y="18" width="176" height="76" rx="8" fill="#9abdb0" stroke="#75998b" stroke-width="1"/>
+          
+          <!-- Top & Bottom Slot Rails -->
+          <g fill="#1e293b" stroke="#cbd5e1" stroke-width="0.8">
+            <rect x="24" y="29" width="11" height="17"/>
+            <rect x="40" y="29" width="11" height="17"/>
+            <rect x="56" y="29" width="11" height="17"/>
+            <rect x="72" y="29" width="11" height="17"/>
+            <rect x="92" y="29" width="11" height="17"/>
+            <rect x="108" y="29" width="11" height="17"/>
+            <rect x="124" y="29" width="11" height="17"/>
+            <rect x="140" y="29" width="11" height="17"/>
+
+            <rect x="24" y="66" width="11" height="17"/>
+            <rect x="40" y="66" width="11" height="17"/>
+            <rect x="56" y="66" width="11" height="17"/>
+            <rect x="72" y="66" width="11" height="17"/>
+            <rect x="92" y="66" width="11" height="17"/>
+            <rect x="108" y="66" width="11" height="17"/>
+            <rect x="124" y="66" width="11" height="17"/>
+            <rect x="140" y="66" width="11" height="17"/>
+          </g>
+
+          <!-- Gold Contacts on Active Right 4 Slots -->
+          <g fill="#facc15">
+            <rect x="94" y="37" width="7" height="9"/>
+            <rect x="110" y="37" width="7" height="9"/>
+            <rect x="126" y="37" width="7" height="9"/>
+            <rect x="142" y="37" width="7" height="9"/>
+
+            <rect x="94" y="66" width="7" height="9"/>
+            <rect x="110" y="66" width="7" height="9"/>
+            <rect x="126" y="66" width="7" height="9"/>
+            <rect x="142" y="66" width="7" height="9"/>
+          </g>
+
+          <!-- Inserted 8-Pin IC Body -->
+          <rect x="89" y="44" width="65" height="25" rx="2" fill="#18181b" stroke="#3f3f46" stroke-width="1"/>
+          <circle cx="144" cy="51" r="3.5" fill="#facc15"/>
+          <text x="121" y="60" text-anchor="middle" fill="#e4e4e7" font-size="8" font-family="monospace" id="svgChipLabel">25Qxx</text>
+
+          <!-- Pin Numbers (4..1 on top, 5..8 on bottom) -->
+          <text x="97" y="26" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="bold">4</text>
+          <text x="145" y="26" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="bold">1</text>
+          <text x="97" y="94" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="bold">5</text>
+          <text x="145" y="94" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="bold">8</text>
+
+          <!-- Vertical TEXTOOL Embossed Text -->
+          <text x="169" y="56" text-anchor="middle" fill="#688a7c" font-size="9" font-weight="bold" transform="rotate(90, 169, 56)" letter-spacing="1">TEXTOOL</text>
+        </svg>
+
+        <!-- Real-Time Pinout Table for CH552 Shared 8-Pin Socket -->
+        <div class="w-full mt-1 bg-white border border-slate-200 rounded p-1.5 text-[10px] mono">
+          <div class="grid grid-cols-2 gap-x-2 gap-y-0.5" id="pinoutGrid"></div>
+        </div>
+      </div>
+
+    </aside>
+
+    <!-- RIGHT WORKSPACE: Hex Editor Tabs, Live Speed Telemetry Bar & Bottom Log Console -->
+    <main class="flex-1 flex flex-col overflow-hidden gap-1.5">
+
+      <!-- Top Editor Card -->
+      <div class="flex-1 bg-white border border-slate-300 rounded-md shadow-2xs flex flex-col overflow-hidden">
+        
+        <!-- Tabs & Hex Editor Utility Bar -->
+        <div class="bg-slate-100 border-b border-slate-300 px-2 pt-1 flex items-center justify-between flex-wrap gap-2 shrink-0">
+          <!-- Workspace Tabs -->
+          <div class="flex items-center gap-1 text-xs font-medium">
+            <button id="tabMainMem" onclick="app.switchWorkspaceTab('hex')" class="px-3 py-1.5 rounded-t border border-b-0 border-slate-300 bg-white text-blue-700 font-semibold -mb-px">
+              主存储器 (<span id="lblMainBufSize">8 MB</span>)
+            </button>
+            <button id="tabOobMem" onclick="app.switchWorkspaceTab('oob')" class="px-3 py-1.5 rounded-t border border-transparent text-slate-600 hover:text-slate-900 flex items-center gap-1">
+              <span>NAND OOB 备用区</span>
+              <span id="oobBadge" class="bg-amber-100 text-amber-800 px-1.5 rounded text-[10px] mono">64B/页</span>
+            </button>
+            <button id="tabSniffer" onclick="app.switchWorkspaceTab('sniffer')" class="px-3 py-1.5 rounded-t border border-transparent text-slate-600 hover:text-slate-900 flex items-center gap-1.5">
+              <span>USB 协议抓包与 URB 剖析</span>
+              <span id="packetCountBadge" class="bg-slate-200 text-slate-700 px-1.5 py-0.2 rounded-full text-[10px] mono">0</span>
+            </button>
+            <button id="tabEp0" onclick="app.switchWorkspaceTab('ep0')" class="px-3 py-1.5 rounded-t border border-transparent text-slate-600 hover:text-slate-900">
+              EP0 固件诊断 (0x42)
+            </button>
+          </div>
+
+          <!-- Hex Editor Quick Actions -->
+          <div class="flex items-center gap-1.5 pb-1 text-xs">
+            <div class="flex items-center bg-white border border-slate-300 rounded overflow-hidden">
+              <span class="px-1.5 text-[11px] text-slate-400 mono">0x</span>
+              <input id="gotoAddrInput" type="text" placeholder="000000" onkeydown="if(event.key==='Enter') app.gotoAddress()" class="w-16 py-0.5 text-xs mono focus:outline-none" />
+              <button onclick="app.gotoAddress()" class="bg-slate-100 hover:bg-slate-200 px-2 py-0.5 border-l border-slate-300 text-[11px] font-medium">跳转</button>
+            </div>
+
+            <div class="flex items-center bg-white border border-slate-300 rounded overflow-hidden">
+              <input id="searchHexInput" type="text" placeholder="搜 Hex (55 AA) 或 ASCII" onkeydown="if(event.key==='Enter') app.searchInBuffer()" class="w-36 px-2 py-0.5 text-xs mono focus:outline-none" />
+              <button onclick="app.searchInBuffer()" class="bg-slate-100 hover:bg-slate-200 px-2 py-0.5 border-l border-slate-300 text-[11px] font-medium">查找</button>
+            </div>
+
+            <button onclick="app.fillTestPattern()" class="bg-white hover:bg-slate-100 border border-slate-300 rounded px-2 py-0.5 text-[11px] text-slate-700 font-medium" title="填充伪随机+递增测试图案以验证满速写入与校验">
+              生成测试固件
+            </button>
+
+            <button onclick="app.calcFullChecksums()" class="bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded px-2 py-0.5 text-[11px] text-blue-700 font-medium" title="计算全片 CRC32、SHA-1 与非空占用率">
+              校验和统计
+            </button>
+          </div>
+        </div>
+
+        <!-- TAB 1 & 2: Virtual-Scroll Hex Editor (Shared by Main Memory and NAND OOB View) -->
+        <div id="viewHexEditor" class="flex-1 flex flex-col overflow-hidden">
+          <!-- Sticky Column Headers (Matches AsProgrammer: 00 01 .. 0F & 0123456789ABCDEF) -->
+          <div class="bg-[#e4e7eb] border-b border-slate-300 px-3 py-1 flex items-center mono text-xs font-bold text-slate-700 shrink-0 select-none">
+            <div class="w-28 shrink-0 text-slate-600" id="hexHeaderAddrLabel">Address</div>
+            <div class="flex items-center gap-1 mr-4">
+              <span class="w-[23px] text-center bg-slate-500 text-white rounded-xs">00</span>
+              <span class="w-[23px] text-center">01</span>
+              <span class="w-[23px] text-center">02</span>
+              <span class="w-[23px] text-center">03</span>
+              <span class="w-[23px] text-center">04</span>
+              <span class="w-[23px] text-center">05</span>
+              <span class="w-[23px] text-center">06</span>
+              <span class="w-[23px] text-center">07</span>
+              <span class="w-[23px] text-center ml-1">08</span>
+              <span class="w-[23px] text-center">09</span>
+              <span class="w-[23px] text-center">0A</span>
+              <span class="w-[23px] text-center">0B</span>
+              <span class="w-[23px] text-center">0C</span>
+              <span class="w-[23px] text-center">0D</span>
+              <span class="w-[23px] text-center">0E</span>
+              <span class="w-[23px] text-center">0F</span>
+            </div>
+            <div class="tracking-widest text-slate-600 pl-2 border-l border-slate-300">0123456789ABCDEF</div>
+          </div>
+
+          <!-- Virtual Scroll Viewport -->
+          <div id="hexScrollContainer" class="flex-1 overflow-y-auto relative mono text-xs bg-white" onscroll="app.onHexScroll()">
+            <div id="hexPhantomHeight" class="w-full pointer-events-none"></div>
+            <div id="hexVisibleRows" class="absolute top-0 left-0 right-0 px-3"></div>
+          </div>
+        </div>
+
+        <!-- TAB 3: USB Bulk / URB Performance Analyzer & Sniffer -->
+        <div id="viewPacketSniffer" class="hidden flex-1 flex flex-col overflow-hidden bg-slate-950 text-slate-200 mono text-xs">
+          <!-- Benchmark Reference Strip -->
+          <div class="bg-slate-900 border-b border-slate-800 px-3 py-2 flex items-center justify-between flex-wrap gap-2">
+            <div class="flex items-center gap-4 text-[11px]">
+              <span class="text-emerald-400 font-semibold">原生上位机硬件极限参考 (protocol.md 第 7 节):</span>
+              <span>NOR 读: <b>~660 KiB/s</b> | 写: <b>~295 KiB/s</b></span>
+              <span>NAND 读: <b>~626 KiB/s</b> | 写: <b>~493 KiB/s</b></span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="app.runSpeedBenchmark()" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[11px] font-semibold">
+                一键运行 URB 吞吐基准测试
+              </button>
+              <button onclick="app.clearSniffer()" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded text-slate-300 text-[11px]">清空记录</button>
+            </div>
+          </div>
+          <div id="snifferList" class="flex-1 overflow-y-auto p-2.5 space-y-1">
+            <div class="text-slate-400">
+              [流水线说明] 已启用大块单次提交 (`device.transferIn/Out(ep, 65536)`) + `Promise.all` 多 URB 并发预挂起队列，彻底消除 1ms USB 全速帧间隙。
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: EP0 Firmware Diagnostics Panel (bRequest = 0x42) -->
+        <div id="viewEp0Diag" class="hidden flex-1 overflow-y-auto p-4 bg-slate-50 text-xs">
+          <div class="max-w-3xl mx-auto space-y-3">
+            <div class="flex items-center justify-between bg-white p-3 rounded border border-slate-300 shadow-2xs">
+              <div>
+                <h3 class="font-bold text-slate-800 text-sm">EP0 厂商状态查询与寄存器快照 (bRequest = 0x42, wLength = 64)</h3>
+                <p class="text-slate-500 text-[11px] mt-0.5">不依赖 Bulk 端点即可读取固件主循环 Tick、双缓冲状态与出厂 40 位唯一芯片 ID (0x3FFA~0x3FFF)</p>
+              </div>
+              <button onclick="app.queryEp0Diag()" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded shadow-2xs">
+                立即刷新 EP0 状态
+              </button>
+            </div>
+
+            <div id="ep0DiagCards" class="grid grid-cols-2 md:grid-cols-4 gap-2.5 mono">
+              <div class="bg-white p-2.5 rounded border border-slate-200">
+                <div class="text-slate-400 text-[10px]">签名 / 协议版本</div>
+                <div id="diagSig" class="text-sm font-bold text-slate-800 mt-0.5">CSP v1</div>
+              </div>
+              <div class="bg-white p-2.5 rounded border border-slate-200">
+                <div class="text-slate-400 text-[10px]">固件版本 (Major.Minor)</div>
+                <div id="diagFw" class="text-sm font-bold text-blue-700 mt-0.5">v1.4</div>
+              </div>
+              <div class="bg-white p-2.5 rounded border border-slate-200">
+                <div class="text-slate-400 text-[10px]">40-Bit 芯片唯一 ID (UID)</div>
+                <div id="diagUid" class="text-sm font-bold text-emerald-700 mt-0.5">--</div>
+              </div>
+              <div class="bg-white p-2.5 rounded border border-slate-200">
+                <div class="text-slate-400 text-[10px]">主循环阶段 / 最近命令</div>
+                <div id="diagStage" class="text-sm font-bold text-amber-700 mt-0.5">0 (空闲)</div>
+              </div>
+            </div>
+
+            <div class="bg-white p-3 rounded border border-slate-200 mono text-[11px] space-y-1" id="ep0RawDumpBox">
+              <div class="text-slate-500 font-semibold">点击「立即刷新 EP0 状态」查看完整 64 字节寄存器解析...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Status & Live High-Speed Telemetry Bar -->
+        <div class="bg-slate-100 border-t border-slate-300 px-2.5 py-1 flex items-center gap-2.5 text-xs mono shrink-0 flex-wrap">
+          <div class="flex items-center gap-1">
+            <span class="text-slate-500">地址:</span>
+            <span id="lblCursorAddr" class="font-semibold text-blue-700">0x00000000</span>
+          </div>
+          <div class="h-3.5 w-[1px] bg-slate-300"></div>
+          <div class="flex items-center gap-1">
+            <span class="text-slate-500">CRC32:</span>
+            <span id="lblCrc32" class="font-semibold text-slate-800">00000000</span>
+          </div>
+          <div class="h-3.5 w-[1px] bg-slate-300"></div>
+          <div class="flex items-center gap-1" title="非 0xFF 有效数据占用百分比">
+            <span class="text-slate-500">占用:</span>
+            <span id="lblUsagePct" class="font-semibold text-emerald-700">0.0%</span>
+          </div>
+          <div class="h-3.5 w-[1px] bg-slate-300"></div>
+
+          <!-- Progress Bar & Instantaneous / Average Speed Gauge -->
+          <div class="flex-1 flex items-center gap-2 min-w-[260px]">
+            <div class="flex-1 h-4 bg-slate-200 border border-slate-300 rounded overflow-hidden relative">
+              <div id="progressBar" class="h-full bg-gradient-to-r from-emerald-500 via-teal-500 to-blue-600 transition-all duration-75" style="width: 0%"></div>
+              <span id="progressText" class="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-slate-900 drop-shadow-2xs">就绪 (Idle)</span>
+            </div>
+            <div class="flex items-center gap-1.5 bg-slate-900 text-emerald-400 px-2 py-0.5 rounded text-[11px] font-bold min-w-[175px] justify-between">
+              <span id="speedInstantLabel">瞬时: 0.0 KiB/s</span>
+              <span class="text-slate-500">|</span>
+              <span id="speedAvgLabel" class="text-amber-300">均值: 0.0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Log Console (AsProgrammer Style) -->
+      <div class="h-44 bg-white border border-slate-300 rounded-md shadow-2xs flex flex-col overflow-hidden shrink-0">
+        <div class="bg-slate-100 border-b border-slate-200 px-2.5 py-1 flex items-center justify-between text-[11px] text-slate-600">
+          <div class="flex items-center gap-3">
+            <span class="font-semibold">烧录器输出日志 (Programmer Console)</span>
+            <span id="capsSummaryText" class="mono text-[10px] text-slate-500">CAPS: 等待连接...</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="app.copyLogs()" class="hover:text-blue-600 font-medium">复制日志</button>
+            <span>|</span>
+            <button onclick="app.clearLogs()" class="hover:text-rose-600 font-medium">清空日志</button>
+          </div>
+        </div>
+        <div id="logConsole" class="flex-1 overflow-y-auto p-2.5 mono text-xs leading-relaxed text-slate-800 select-text whitespace-pre-wrap"></div>
+      </div>
+
+    </main>
+  </div>
+
+  <!-- MODAL 1: Chip Database Search Modal -->
+  <div id="chipModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-2xs flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-300 rounded-lg shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[82vh]">
+      <div class="bg-slate-800 text-white px-4 py-2.5 flex items-center justify-between">
+        <h3 class="font-semibold text-sm">选择芯片型号 (支持 SPI NOR / SPI NAND / I2C 24Cxx 全系列)</h3>
+        <button onclick="app.closeChipSearchModal()" class="text-slate-400 hover:text-white text-lg leading-none">&times;</button>
+      </div>
+      <div class="p-3 bg-slate-50 border-b border-slate-200 flex items-center gap-2">
+        <input id="chipModalFilter" type="text" oninput="app.renderChipDatabaseList()" placeholder="输入型号或 JEDEC ID 筛选，如 24C04, W25Q64, W25Q256, DS35M1GA, W25N01GV..." class="flex-1 bg-white border border-slate-300 rounded px-3 py-1.5 text-xs focus:outline-none focus:border-blue-500" />
+        <select id="chipModalCategory" onchange="app.renderChipDatabaseList()" class="bg-white border border-slate-300 rounded px-2.5 py-1.5 text-xs">
+          <option value="ALL">全部类型</option>
+          <option value="I2C">I2C EEPROM (24Cxx)</option>
+          <option value="SPI_NOR">SPI NOR (25Q/25F)</option>
+          <option value="SPI_NAND">SPI NAND (35M/W25N)</option>
+        </select>
+      </div>
+      <div class="flex-1 overflow-y-auto divide-y divide-slate-200 text-xs" id="chipDbListContainer"></div>
+      <div class="bg-slate-100 px-4 py-2 border-t border-slate-200 flex justify-end">
+        <button onclick="app.closeChipSearchModal()" class="px-4 py-1 bg-slate-200 hover:bg-slate-300 rounded text-xs font-medium text-slate-700">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: Clear / Fill Buffer Modal -->
+  <div id="fillModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-2xs flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-300 rounded-lg shadow-xl w-full max-w-sm overflow-hidden">
+      <div class="bg-slate-800 text-white px-4 py-2.5 flex items-center justify-between">
+        <h3 class="font-semibold text-sm">清空 / 填充缓冲区</h3>
+        <button onclick="document.getElementById('fillModal').classList.add('hidden')" class="text-slate-400 hover:text-white text-lg leading-none">&times;</button>
+      </div>
+      <div class="p-4 space-y-3 text-xs">
+        <p class="text-slate-600">请选择要填充到当前缓冲区的字节数据：</p>
+        <div class="grid grid-cols-3 gap-2">
+          <button onclick="app.fillBuffer(0xFF)" class="py-2 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded font-semibold text-blue-800 mono">0xFF (空片态)</button>
+          <button onclick="app.fillBuffer(0x00)" class="py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded font-semibold text-slate-800 mono">0x00 (全零)</button>
+          <button onclick="app.fillBuffer('RANDOM')" class="py-2 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded font-semibold text-emerald-800 mono">随机测试数</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./assets/js/main.js"></script>
+</body>
+</html>

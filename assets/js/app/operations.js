@@ -1,0 +1,494 @@
+import { ProgrammerApp } from './core.js';
+import { CHIP_DATABASE } from '../chips.js';
+
+// High-level read / write / erase / verify / benchmark flows.
+Object.assign(ProgrammerApp.prototype, {
+  async applySpiConfig() {
+    if (!this.connected) return;
+    const div = parseInt(document.getElementById('spiDivSelect').value, 10) || 2;
+    const mode3 = parseInt(document.getElementById('spiModeSelect').value, 10) || 0;
+    await this.driver.setSpiCfg(div, mode3);
+  },
+
+  async syncI2cConfigToDevice() {
+    const dev7 = parseInt(document.getElementById('i2cDevAddr').value, 16) || 0x50;
+    const addrBytes = parseInt(document.getElementById('i2cAddrBytes').value, 10) || 1;
+    const page = this.currentChip.page || 16;
+    const blkBits = parseInt(document.getElementById('i2cBlkBits').value, 10) || 0;
+    await this.driver.i2cSetCfg(dev7, addrBytes, page, blkBits);
+  },
+
+  async probeI2cBus() {
+    if (!(await this.ensureConnected())) return;
+    try {
+      const bitmap = await this.driver.i2cProbe();
+      const found = [];
+      for (let i = 0; i < 8; i++) {
+        if (bitmap & (1 << i)) found.push('0x' + (0x50 + i).toString(16).toUpperCase());
+      }
+      this.log(found.length
+        ? `I2C 扫描完成 (0x50): 检测到响应地址 [${found.join(', ')}] (bitmap=0x${bitmap.toString(16).padStart(2,'0')})`
+        : `I2C 扫描完成: 0x50~0x57 无器件应答。`);
+    } catch (err) {
+      this.log(`I2C 扫描失败: ${err.message}`);
+    }
+  },
+
+  async detectChip() {
+    if (!(await this.ensureConnected())) return;
+    if (this.currentChip.type === 'I2C') {
+      await this.probeI2cBus();
+      return;
+    }
+    try {
+      if (document.getElementById('chkLowSpeedHandshake')?.checked) {
+        await this.driver.setSpiCfg(8, 0); // 3MHz safe ID read
+      }
+      await this.driver.setCs(0);
+      const rx = await this.driver.spiXfer([0x9F, 0xFF, 0xFF, 0xFF, 0xFF]);
+      await this.driver.setCs(1);
+
+      // Boost back to user selected speed (default div=2 12MHz)
+      await this.applySpiConfig();
+
+      const b1 = rx[1], b2 = rx[2], b3 = rx[3];
+      const jedec24 = (b1 << 16) | (b2 << 8) | b3;
+      const nandId16 = (b2 << 8) | b3;
+
+      this.log(`JEDEC ID 原始回包: [${Array.from(rx).map(x=>x.toString(16).padStart(2,'0').toUpperCase()).join(' ')}]`);
+      const matched = CHIP_DATABASE.find(c => c.jedec === jedec24 || c.jedec === nandId16);
+      if (matched) {
+        this.log(`自动识别成功 -> ${matched.name} (${matched.vendor}, 容量=${this.formatByteSize(matched.size)})`);
+        this.selectChipPreset(matched, false);
+      } else {
+        this.log(`读取到 JEDEC ID: 0x${jedec24.toString(16).toUpperCase()}`);
+      }
+    } catch (err) {
+      this.log(`检测芯片失败: ${err.message}`);
+    }
+  },
+
+  async readChip() {
+    if (!(await this.ensureConnected())) return;
+    if (this.busy) return;
+
+    this.setBusy(true, '正在满速读取芯片...');
+    const t0 = performance.now();
+    const total = this.mainBuffer.length;
+    const { chunkBytes } = this.getPipelineConfig();
+
+    this.log(`开始满速读取 [${this.currentChip.name}] (${total.toLocaleString()} B, 单次指令块=${this.formatByteSize(chunkBytes)})...`);
+
+    try {
+      if (this.currentChip.type === 'I2C') {
+        await this.syncI2cConfigToDevice();
+        const step = Math.min(chunkBytes, 16384);
+        for (let addr = 0; addr < total; addr += step) {
+          if (this.abortRequested) throw new Error('用户中止读取');
+          const tc = performance.now();
+          const len = Math.min(step, total - addr);
+          const data = await this.driver.i2cRead(addr, len);
+          this.mainBuffer.set(data, addr);
+          this.updateProgressTelemetry(addr + len, total, t0, len, performance.now() - tc, '读取 I2C');
+        }
+      } else if (this.currentChip.type === 'SPI_NOR') {
+        await this.applySpiConfig();
+        const use4B = document.getElementById('chkNor4ByteAddr').checked;
+        if (use4B) await this.driver.streamWrite([0xB7], null); // EN4B
+
+        // Stream 64KB / 128KB / 256KB per CMD_STREAM_READ with concurrent 64KB URB queue!
+        for (let addr = 0; addr < total; addr += chunkBytes) {
+          if (this.abortRequested) throw new Error('用户中止读取');
+          const tc = performance.now();
+          const len = Math.min(chunkBytes, total - addr);
+          const prefix = use4B
+            ? [0x13, (addr >>> 24) & 0xFF, (addr >>> 16) & 0xFF, (addr >>> 8) & 0xFF, addr & 0xFF]
+            : [0x03, (addr >>> 16) & 0xFF, (addr >>> 8) & 0xFF, addr & 0xFF];
+          const data = await this.driver.streamRead(prefix, len);
+          this.mainBuffer.set(data, addr);
+          this.updateProgressTelemetry(addr + len, total, t0, len, performance.now() - tc, '满速读 NOR');
+        }
+      } else if (this.currentChip.type === 'SPI_NAND') {
+        await this.applySpiConfig();
+        const pageSize = this.currentChip.page || 2048;
+        const oobSize = parseInt(document.getElementById('inpNandOob').value, 10) || 64;
+        const fastCache = document.getElementById('chkNandFastCache').checked ? 1 : 0;
+        const stride = pageSize + oobSize;
+
+        await this.driver.nandSetCfg(pageSize, oobSize, fastCache);
+
+        const totalPages = Math.ceil(total / pageSize);
+        // Read 64 pages (~135 KB) per CMD_NAND_READ_PAGES command!
+        const batchPages = 64;
+
+        for (let p = 0; p < totalPages; p += batchPages) {
+          if (this.abortRequested) throw new Error('用户中止读取');
+          const tc = performance.now();
+          const np = Math.min(batchPages, totalPages - p);
+          const rawPages = await this.driver.nandReadPagesAccel(p, np, stride);
+
+          // De-interleave Main Area and OOB Spare Area into their respective buffers
+          for (let i = 0; i < np; i++) {
+            const pageIdx = p + i;
+            const srcOff = i * stride;
+            const mainDstOff = pageIdx * pageSize;
+            if (mainDstOff < this.mainBuffer.length) {
+              this.mainBuffer.set(rawPages.subarray(srcOff, srcOff + pageSize), mainDstOff);
+            }
+            const oobDstOff = pageIdx * oobSize;
+            if (oobDstOff + oobSize <= this.oobBuffer.length) {
+              this.oobBuffer.set(rawPages.subarray(srcOff + pageSize, srcOff + stride), oobDstOff);
+            }
+          }
+
+          const doneMain = Math.min(total, (p + np) * pageSize);
+          this.updateProgressTelemetry(doneMain, total, t0, np * stride, performance.now() - tc, '满速读 NAND');
+        }
+      }
+
+      const elapsedSec = Math.max(0.001, (performance.now() - t0) / 1000);
+      const avgKib = (total / 1024) / elapsedSec;
+      this.modifiedSet.clear();
+      this.mismatchSet.clear();
+      this.renderVisibleHexRows();
+      this.updateCursorStats(true);
+      this.log(`读取完成! 总计 ${total.toLocaleString()} B | 耗时 ${elapsedSec.toFixed(2)} s | 平均速度: ${avgKib.toFixed(1)} KiB/s | CRC32=${document.getElementById('lblCrc32').textContent}`);
+    } catch (err) {
+      this.log(`读取中止: ${err.message}`);
+    } finally {
+      this.setBusy(false);
+    }
+  },
+
+  async eraseChip() {
+    if (!(await this.ensureConnected())) return;
+    if (this.busy) return;
+
+    this.setBusy(true, '正在高速擦除芯片...');
+    const t0 = performance.now();
+    const total = this.mainBuffer.length;
+    const useAccel = document.getElementById('chkUseHwAccel').checked;
+
+    this.log(`开始擦除芯片 [${this.currentChip.name}]...`);
+    try {
+      if (this.currentChip.type === 'I2C') {
+        await this.syncI2cConfigToDevice();
+        const ff = new Uint8Array(Math.min(4096, total));
+        ff.fill(0xFF);
+        for (let addr = 0; addr < total; addr += ff.length) {
+          if (this.abortRequested) throw new Error('用户中止擦除');
+          const tc = performance.now();
+          const slice = ff.subarray(0, Math.min(ff.length, total - addr));
+          await this.driver.i2cWrite(addr, slice);
+          this.updateProgressTelemetry(addr + slice.length, total, t0, slice.length, performance.now() - tc, '擦除 I2C');
+        }
+      } else if (this.currentChip.type === 'SPI_NOR') {
+        await this.applySpiConfig();
+        const step = 262144; // 256 KiB per accelerated erase command
+        for (let addr = 0; addr < total; addr += step) {
+          if (this.abortRequested) throw new Error('用户中止擦除');
+          const tc = performance.now();
+          const len = Math.min(step, total - addr);
+          if (useAccel && addr < 16777216 && (len % 4096 === 0)) {
+            await this.driver.norEraseAccel(addr, len);
+          } else {
+            for (let s = addr; s < addr + len; s += 4096) {
+              await this.driver.streamWrite([0x06], null);
+              await this.driver.streamWrite([0x20, (s >>> 16) & 0xFF, (s >>> 8) & 0xFF, s & 0xFF], null);
+              await this.pollNorWip();
+            }
+          }
+          this.updateProgressTelemetry(addr + len, total, t0, len, performance.now() - tc, '加速擦除 NOR');
+        }
+      } else if (this.currentChip.type === 'SPI_NAND') {
+        await this.applySpiConfig();
+        // Unlock NAND block lock first (A0h = 0x00)
+        await this.driver.streamWrite([0x1F, 0xA0, 0x00], null);
+        const blockSize = this.currentChip.erase || 131072;
+        const pageSize = this.currentChip.page || 2048;
+        const pagesPerBlock = Math.floor(blockSize / pageSize);
+        const totalBlocks = Math.ceil(total / blockSize);
+
+        for (let b = 0; b < totalBlocks; b++) {
+          if (this.abortRequested) throw new Error('用户中止擦除');
+          const tc = performance.now();
+          const pageAddr = b * pagesPerBlock;
+          await this.driver.streamWrite([0x06], null);
+          await this.driver.streamWrite([0xD8, (pageAddr >>> 16) & 0xFF, (pageAddr >>> 8) & 0xFF, pageAddr & 0xFF], null);
+          await this.pollNandOip();
+          this.updateProgressTelemetry(Math.min(total, (b + 1) * blockSize), total, t0, blockSize, performance.now() - tc, '块擦除 NAND');
+        }
+      }
+
+      const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
+      this.log(`芯片擦除成功! 耗时 ${elapsedSec} s`);
+    } catch (err) {
+      this.log(`擦除失败: ${err.message}`);
+    } finally {
+      this.setBusy(false);
+    }
+  },
+
+  async writeChip() {
+    if (!(await this.ensureConnected())) return;
+    if (this.busy) return;
+
+    const autoErase = document.getElementById('chkAutoErase').checked;
+    const autoVerify = document.getElementById('chkAutoVerify').checked;
+    const useAccel = document.getElementById('chkUseHwAccel').checked;
+
+    if (autoErase && this.currentChip.type !== 'I2C') {
+      await this.eraseChip();
+      if (this.abortRequested) return;
+    }
+
+    this.setBusy(true, '正在满速烧录写入...');
+    const t0 = performance.now();
+    const total = this.mainBuffer.length;
+    const { chunkBytes } = this.getPipelineConfig();
+    const writeBurstSize = Math.min(chunkBytes, 65536); // 64 KiB burst per CMD_NOR_PROGRAM
+
+    this.log(`开始满速烧录 [${this.currentChip.name}] (${total.toLocaleString()} B, 硬件加速=${useAccel ? 'ON' : 'OFF'}, 突发粒度=${this.formatByteSize(writeBurstSize)})...`);
+
+    try {
+      if (this.currentChip.type === 'I2C') {
+        await this.syncI2cConfigToDevice();
+        const step = 4096;
+        for (let addr = 0; addr < total; addr += step) {
+          if (this.abortRequested) throw new Error('用户中止写入');
+          const tc = performance.now();
+          const slice = this.mainBuffer.subarray(addr, Math.min(addr + step, total));
+          await this.driver.i2cWrite(addr, slice);
+          this.updateProgressTelemetry(addr + slice.length, total, t0, slice.length, performance.now() - tc, '烧录 I2C');
+        }
+      } else if (this.currentChip.type === 'SPI_NOR') {
+        await this.applySpiConfig();
+        for (let addr = 0; addr < total; addr += writeBurstSize) {
+          if (this.abortRequested) throw new Error('用户中止写入');
+          const tc = performance.now();
+          const slice = this.mainBuffer.subarray(addr, Math.min(addr + writeBurstSize, total));
+          if (useAccel && addr < 16777216) {
+            await this.driver.norProgramAccel(addr, slice);
+          } else {
+            for (let pOff = 0; pOff < slice.length; pOff += 256) {
+              const curAddr = addr + pOff;
+              const pageSlice = slice.subarray(pOff, Math.min(pOff + 256, slice.length));
+              await this.driver.streamWrite([0x06], null);
+              await this.driver.streamWrite([0x02, (curAddr >>> 16) & 0xFF, (curAddr >>> 8) & 0xFF, curAddr & 0xFF], pageSlice);
+              await this.pollNorWip();
+            }
+          }
+          this.updateProgressTelemetry(addr + slice.length, total, t0, slice.length, performance.now() - tc, '满速写 NOR');
+        }
+      } else if (this.currentChip.type === 'SPI_NAND') {
+        await this.applySpiConfig();
+        const pageSize = this.currentChip.page || 2048;
+        const oobSize = parseInt(document.getElementById('inpNandOob').value, 10) || 64;
+        const fastCache = document.getElementById('chkNandFastCache').checked ? 1 : 0;
+        const stride = pageSize + oobSize;
+
+        await this.driver.nandSetCfg(pageSize, oobSize, fastCache);
+        const totalPages = Math.ceil(total / pageSize);
+        const batchPages = 32; // 32 pages (~67.5 KB) per burst
+
+        for (let p = 0; p < totalPages; p += batchPages) {
+          if (this.abortRequested) throw new Error('用户中止写入');
+          const tc = performance.now();
+          const np = Math.min(batchPages, totalPages - p);
+          const burstBuf = new Uint8Array(np * stride);
+          burstBuf.fill(0xFF);
+
+          for (let i = 0; i < np; i++) {
+            const pageIdx = p + i;
+            const mainOff = pageIdx * pageSize;
+            const copyLen = Math.min(pageSize, Math.max(0, total - mainOff));
+            if (copyLen > 0) {
+              burstBuf.set(this.mainBuffer.subarray(mainOff, mainOff + copyLen), i * stride);
+            }
+            const oobOff = pageIdx * oobSize;
+            if (oobOff + oobSize <= this.oobBuffer.length) {
+              burstBuf.set(this.oobBuffer.subarray(oobOff, oobOff + oobSize), i * stride + pageSize);
+            }
+          }
+
+          await this.driver.nandProgramPagesAccel(p, np, burstBuf);
+          const doneMain = Math.min(total, (p + np) * pageSize);
+          this.updateProgressTelemetry(doneMain, total, t0, np * stride, performance.now() - tc, '满速写 NAND');
+        }
+      }
+
+      const elapsedSec = Math.max(0.001, (performance.now() - t0) / 1000);
+      const avgKib = (total / 1024) / elapsedSec;
+      this.modifiedSet.clear();
+      this.renderVisibleHexRows();
+      this.log(`烧录写入成功! 总计 ${total.toLocaleString()} B | 耗时 ${elapsedSec.toFixed(2)} s | 平均写速: ${avgKib.toFixed(1)} KiB/s`);
+    } catch (err) {
+      this.log(`写入失败: ${err.message}`);
+      this.setBusy(false);
+      return;
+    }
+
+    this.setBusy(false);
+    if (autoVerify && !this.abortRequested) {
+      await this.verifyChip();
+    }
+  },
+
+  async verifyChip() {
+    if (!(await this.ensureConnected())) return;
+    if (this.busy) return;
+
+    this.setBusy(true, '正在满速校验芯片数据...');
+    const t0 = performance.now();
+    const total = this.mainBuffer.length;
+    const { chunkBytes } = this.getPipelineConfig();
+    this.mismatchSet.clear();
+
+    this.log(`开始满速校验 [${this.currentChip.name}] (${total.toLocaleString()} B)...`);
+    try {
+      let diffCount = 0;
+      let firstDiffAddr = -1;
+      let firstChipVal = 0, firstBufVal = 0;
+
+      if (this.currentChip.type === 'I2C') {
+        await this.syncI2cConfigToDevice();
+        const step = 16384;
+        for (let addr = 0; addr < total; addr += step) {
+          if (this.abortRequested) throw new Error('用户中止校验');
+          const tc = performance.now();
+          const len = Math.min(step, total - addr);
+          const data = await this.driver.i2cRead(addr, len);
+          for (let i = 0; i < len; i++) {
+            if (data[i] !== this.mainBuffer[addr + i]) {
+              diffCount++;
+              if (this.mismatchSet.size < 512) this.mismatchSet.add(addr + i);
+              if (firstDiffAddr < 0) {
+                firstDiffAddr = addr + i;
+                firstChipVal = data[i];
+                firstBufVal = this.mainBuffer[addr + i];
+              }
+            }
+          }
+          this.updateProgressTelemetry(addr + len, total, t0, len, performance.now() - tc, '校验 I2C');
+        }
+      } else if (this.currentChip.type === 'SPI_NOR') {
+        await this.applySpiConfig();
+        for (let addr = 0; addr < total; addr += chunkBytes) {
+          if (this.abortRequested) throw new Error('用户中止校验');
+          const tc = performance.now();
+          const len = Math.min(chunkBytes, total - addr);
+          const data = await this.driver.streamRead([0x03, (addr >>> 16) & 0xFF, (addr >>> 8) & 0xFF, addr & 0xFF], len);
+          for (let i = 0; i < len; i++) {
+            if (data[i] !== this.mainBuffer[addr + i]) {
+              diffCount++;
+              if (this.mismatchSet.size < 512) this.mismatchSet.add(addr + i);
+              if (firstDiffAddr < 0) {
+                firstDiffAddr = addr + i;
+                firstChipVal = data[i];
+                firstBufVal = this.mainBuffer[addr + i];
+              }
+            }
+          }
+          this.updateProgressTelemetry(addr + len, total, t0, len, performance.now() - tc, '满速校验 NOR');
+        }
+      } else if (this.currentChip.type === 'SPI_NAND') {
+        await this.applySpiConfig();
+        const pageSize = this.currentChip.page || 2048;
+        const oobSize = parseInt(document.getElementById('inpNandOob').value, 10) || 64;
+        const fastCache = document.getElementById('chkNandFastCache').checked ? 1 : 0;
+        const stride = pageSize + oobSize;
+        await this.driver.nandSetCfg(pageSize, oobSize, fastCache);
+
+        const totalPages = Math.ceil(total / pageSize);
+        const batchPages = 64;
+        for (let p = 0; p < totalPages; p += batchPages) {
+          if (this.abortRequested) throw new Error('用户中止校验');
+          const tc = performance.now();
+          const np = Math.min(batchPages, totalPages - p);
+          const rawPages = await this.driver.nandReadPagesAccel(p, np, stride);
+          for (let i = 0; i < np; i++) {
+            const pageOff = (p + i) * pageSize;
+            const srcOff = i * stride;
+            const checkLen = Math.min(pageSize, total - pageOff);
+            for (let b = 0; b < checkLen; b++) {
+              if (rawPages[srcOff + b] !== this.mainBuffer[pageOff + b]) {
+                diffCount++;
+                if (this.mismatchSet.size < 512) this.mismatchSet.add(pageOff + b);
+                if (firstDiffAddr < 0) {
+                  firstDiffAddr = pageOff + b;
+                  firstChipVal = rawPages[srcOff + b];
+                  firstBufVal = this.mainBuffer[pageOff + b];
+                }
+              }
+            }
+          }
+          this.updateProgressTelemetry(Math.min(total, (p + np) * pageSize), total, t0, np * stride, performance.now() - tc, '满速校验 NAND');
+        }
+      }
+
+      const elapsedSec = Math.max(0.001, (performance.now() - t0) / 1000);
+      const avgKib = (total / 1024) / elapsedSec;
+      if (diffCount > 0) {
+        this.gotoAddress(firstDiffAddr);
+        this.log(`校验发现差异! 共 ${diffCount.toLocaleString()} 字节不一致 | 首处差异地址: 0x${firstDiffAddr.toString(16).padStart(8,'0').toUpperCase()} (芯片=0x${firstChipVal.toString(16).padStart(2,'0')}, 缓冲区=0x${firstBufVal.toString(16).padStart(2,'0')})`);
+      } else {
+        this.log(`校验 100% 通过 (Verify OK)! 全部 ${total.toLocaleString()} 字节完全一致 | 耗时 ${elapsedSec.toFixed(2)} s (${avgKib.toFixed(1)} KiB/s)`);
+      }
+    } catch (err) {
+      this.log(`校验中止: ${err.message}`);
+    } finally {
+      this.setBusy(false);
+    }
+  },
+
+  async blankCheckChip() {
+    if (!(await this.ensureConnected())) return;
+    await this.readChip();
+    for (let i = 0; i < this.mainBuffer.length; i++) {
+      if (this.mainBuffer[i] !== 0xFF) {
+        this.gotoAddress(i);
+        this.log(`查空结果: 芯片非空! 首个非 0xFF 字节位于 0x${i.toString(16).padStart(8, '0').toUpperCase()} (值=0x${this.mainBuffer[i].toString(16).padStart(2, '0')})`);
+        return;
+      }
+    }
+    this.log(`查空通过 (Blank Check OK): 全部 ${this.mainBuffer.length.toLocaleString()} 字节均为 0xFF!`);
+  },
+
+  async runSpeedBenchmark() {
+    if (!(await this.ensureConnected())) return;
+    if (this.busy) return;
+    this.setBusy(true, '正在运行 1MB URB 吞吐基准测试...');
+    try {
+      await this.applySpiConfig();
+      const testLen = 1048576; // 1 MiB
+      const chunk = 262144;    // 256 KiB per stream read
+
+      const tRead0 = performance.now();
+      for (let off = 0; off < testLen; off += chunk) {
+        const tc = performance.now();
+        await this.driver.streamRead([0x03, (off >>> 16) & 0xFF, (off >>> 8) & 0xFF, off & 0xFF], chunk);
+        this.updateProgressTelemetry(off + chunk, testLen, tRead0, chunk, performance.now() - tc, '基准测试 读');
+      }
+      const readSec = (performance.now() - tRead0) / 1000;
+      const readKib = (testLen / 1024) / readSec;
+
+      const dummyWrite = new Uint8Array(65536);
+      dummyWrite.fill(0xA5);
+      const writeTestLen = 262144; // 256 KiB write test
+      const tWrite0 = performance.now();
+      for (let off = 0; off < writeTestLen; off += 65536) {
+        const tc = performance.now();
+        await this.driver.norProgramAccel(off, dummyWrite);
+        this.updateProgressTelemetry(off + 65536, writeTestLen, tWrite0, 65536, performance.now() - tc, '基准测试 写');
+      }
+      const writeSec = (performance.now() - tWrite0) / 1000;
+      const writeKib = (writeTestLen / 1024) / writeSec;
+
+      this.log(`[URB 流水线基准测试报告] 连续读 (1MiB): ${readKib.toFixed(1)} KiB/s | 硬件加速写 (256KiB): ${writeKib.toFixed(1)} KiB/s`);
+    } catch (err) {
+      this.log(`基准测试异常: ${err.message}`);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+});
