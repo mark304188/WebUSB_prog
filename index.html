@@ -592,35 +592,35 @@
         </div>
 
         <!-- TAB 1 & 2: Virtual-Scroll Hex Editor (Shared by Main Memory and NAND OOB View) -->
-        <div id="viewHexEditor" class="flex-1 flex flex-col overflow-hidden">
-          <!-- Sticky Column Headers (Matches AsProgrammer: 00 01 .. 0F & 0123456789ABCDEF) -->
-          <div class="bg-[#e4e7eb] border-b border-slate-300 px-3 py-1 flex items-center mono text-xs font-bold text-slate-700 shrink-0 select-none">
-            <div class="w-28 shrink-0 text-slate-600" id="hexHeaderAddrLabel">Address</div>
-            <div class="flex items-center gap-1 mr-4">
-              <span class="w-[23px] text-center bg-slate-500 text-white rounded-xs">00</span>
-              <span class="w-[23px] text-center">01</span>
-              <span class="w-[23px] text-center">02</span>
-              <span class="w-[23px] text-center">03</span>
-              <span class="w-[23px] text-center">04</span>
-              <span class="w-[23px] text-center">05</span>
-              <span class="w-[23px] text-center">06</span>
-              <span class="w-[23px] text-center">07</span>
-              <span class="w-[23px] text-center ml-1">08</span>
-              <span class="w-[23px] text-center">09</span>
-              <span class="w-[23px] text-center">0A</span>
-              <span class="w-[23px] text-center">0B</span>
-              <span class="w-[23px] text-center">0C</span>
-              <span class="w-[23px] text-center">0D</span>
-              <span class="w-[23px] text-center">0E</span>
-              <span class="w-[23px] text-center">0F</span>
+        <div id="viewHexEditor" class="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <!-- Header and rows share one horizontal scroll container so the
+               column captions move together with the data on narrow screens. -->
+          <div id="hexScrollContainer" class="flex-1 min-h-0 overflow-auto relative mono text-xs bg-white" onscroll="app.onHexScroll()">
+            <div id="hexHeader" class="sticky top-0 z-10 bg-[#e4e7eb] border-b border-slate-300 px-3 py-1 flex items-center mono text-xs font-bold text-slate-700 select-none w-max min-w-full">
+              <div class="w-28 shrink-0 mr-2 text-slate-600" id="hexHeaderAddrLabel">Address</div>
+              <div class="flex items-center gap-1 mr-4">
+                <span class="w-[23px] text-center bg-slate-500 text-white rounded-xs">00</span>
+                <span class="w-[23px] text-center">01</span>
+                <span class="w-[23px] text-center">02</span>
+                <span class="w-[23px] text-center">03</span>
+                <span class="w-[23px] text-center">04</span>
+                <span class="w-[23px] text-center">05</span>
+                <span class="w-[23px] text-center">06</span>
+                <span class="w-[23px] text-center">07</span>
+                <span class="w-[23px] text-center ml-1">08</span>
+                <span class="w-[23px] text-center">09</span>
+                <span class="w-[23px] text-center">0A</span>
+                <span class="w-[23px] text-center">0B</span>
+                <span class="w-[23px] text-center">0C</span>
+                <span class="w-[23px] text-center">0D</span>
+                <span class="w-[23px] text-center">0E</span>
+                <span class="w-[23px] text-center">0F</span>
+              </div>
+              <div class="flex items-center pl-2 border-l border-slate-300 text-slate-600"><span class="w-[9.5px] text-center">0</span><span class="w-[9.5px] text-center">1</span><span class="w-[9.5px] text-center">2</span><span class="w-[9.5px] text-center">3</span><span class="w-[9.5px] text-center">4</span><span class="w-[9.5px] text-center">5</span><span class="w-[9.5px] text-center">6</span><span class="w-[9.5px] text-center">7</span><span class="w-[9.5px] text-center">8</span><span class="w-[9.5px] text-center">9</span><span class="w-[9.5px] text-center">A</span><span class="w-[9.5px] text-center">B</span><span class="w-[9.5px] text-center">C</span><span class="w-[9.5px] text-center">D</span><span class="w-[9.5px] text-center">E</span><span class="w-[9.5px] text-center">F</span></div>
             </div>
-            <div class="tracking-widest text-slate-600 pl-2 border-l border-slate-300">0123456789ABCDEF</div>
-          </div>
 
-          <!-- Virtual Scroll Viewport -->
-          <div id="hexScrollContainer" class="flex-1 overflow-y-auto relative mono text-xs bg-white" onscroll="app.onHexScroll()">
             <div id="hexPhantomHeight" class="w-full pointer-events-none"></div>
-            <div id="hexVisibleRows" class="absolute top-0 left-0 right-0 px-3"></div>
+            <div id="hexVisibleRows" class="absolute left-0 px-3 w-max min-w-full"></div>
           </div>
         </div>
 
