@@ -22,6 +22,7 @@
 │       ├── main.js             # 模块入口，挂载全局 app
 │       ├── constants.js        # CH552 协议常量与状态码
 │       ├── chips.js            # 芯片预设数据库
+│       ├── i18n.js             # 中英文界面切换
 │       ├── mock-device.js      # 硬件仿真器（含 USB 吞吐模型）
 │       ├── driver.js           # CH552 高速 WebUSB 驱动
 │       ├── ch341-driver.js     # CH341A SPI WebUSB 驱动
@@ -59,6 +60,15 @@ CH341A 模式当前只实现 SPI。I2C、GPIO 和 EP0 厂商诊断在 CH341A 模
 
 SPI 时钟固定为自动 `div=2 (12 MHz) / Mode 0`；NOR 4 字节地址、NAND OOB 大小与
 Fast Read Cache 也由芯片预设自动推导，无需手动配置。
+
+界面支持中英文切换滑块，首次打开跟随系统语言；手动选择后会记住偏好，
+之后系统语言变化不再覆盖手动选择。日志控制台保留技术日志原文。
+
+SPI NAND 支持三种 OOB 处理方式：
+
+- **On-die ECC 生成（默认）**：只编辑主数据，OOB/ECC 由芯片自动生成，OOB 标签隐藏。
+- **独立 OOB 编辑/写入**：主数据与 OOB 分开编辑，写入时按页拼接，并校验 OOB。
+- **主存储器物理排列**：主缓冲区按“主区 + OOB”的物理页顺序排列，OOB 直接在主区编辑。
 
 ## 芯片数据库
 
