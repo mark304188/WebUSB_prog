@@ -29,8 +29,11 @@ Object.assign(ProgrammerApp.prototype, {
     const visibleRowCount = Math.ceil(viewHeight / this.rowHeight) + 5;
     const lastRow = Math.min(totalRows, firstRow + visibleRowCount);
 
+    const header = document.getElementById('hexHeader');
+    visibleBox.style.top = `${header?.offsetHeight || 0}px`;
     visibleBox.style.transform = `translateY(${firstRow * this.rowHeight}px)`;
 
+    const mismatchSet = this.activeViewTab === 'oob' ? this.oobMismatchSet : this.mismatchSet;
     let html = '';
     for (let r = firstRow; r < lastRow; r++) {
       const rowAddr = r * 16;
@@ -46,7 +49,7 @@ Object.assign(ProgrammerApp.prototype, {
           const b = buf[idx];
           const bHex = b.toString(16).padStart(2, '0').toUpperCase();
           const isSel = idx === this.selectedOffset ? 'selected' : '';
-          const isMismatch = this.mismatchSet.has(idx) ? 'mismatch' : '';
+          const isMismatch = mismatchSet.has(idx) ? 'mismatch' : '';
           const isMod = (!isMismatch && this.modifiedSet.has(idx)) ? 'modified' : '';
           const ch = (b >= 32 && b <= 126) ? this.escapeHtml(String.fromCharCode(b)) : '.';
 

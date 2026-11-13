@@ -17,8 +17,90 @@ Object.assign(ProgrammerApp.prototype, {
     };
   },
 
+  getNandGeometry() {
+    const page = this.currentChip.page || 2048;
+    const oob = this.currentChip.oob || 64;
+    const capacity = Math.min(this.currentChip.size, 128 * 1024 * 1024);
+    const pages = Math.ceil(capacity / page);
+    return { page, oob, stride: page + oob, pages, capacity, physicalSize: pages * (page + oob) };
+  },
+
+  parsePhysicalNand(buffer, geom = this.getNandGeometry()) {
+    const main = new Uint8Array(geom.pages * geom.page);
+    main.fill(0xFF);
+    const oob = new Uint8Array(geom.pages * geom.oob);
+    oob.fill(0xFF);
+    for (let p = 0; p < geom.pages; p++) {
+      const src = p * geom.stride;
+      if (src >= buffer.length) break;
+      main.set(buffer.subarray(src, Math.min(src + geom.page, buffer.length)), p * geom.page);
+      const oobSrc = src + geom.page;
+      if (oobSrc < buffer.length) {
+        oob.set(buffer.subarray(oobSrc, Math.min(oobSrc + geom.oob, buffer.length)), p * geom.oob);
+      }
+    }
+    return { main, oob };
+  },
+
+  buildPhysicalNand(main, oob, geom = this.getNandGeometry()) {
+    const out = new Uint8Array(geom.physicalSize);
+    out.fill(0xFF);
+    for (let p = 0; p < geom.pages; p++) {
+      const dst = p * geom.stride;
+      if (main && p * geom.page < main.length) {
+        out.set(main.subarray(p * geom.page, Math.min((p + 1) * geom.page, main.length)), dst);
+      }
+      if (oob && p * geom.oob < oob.length) {
+        out.set(oob.subarray(p * geom.oob, Math.min((p + 1) * geom.oob, oob.length)), dst + geom.page);
+      }
+    }
+    return out;
+  },
+
+  onNandOobModeChange() {
+    if (this.currentChip.type !== 'SPI_NAND') return;
+    const select = document.getElementById('nandOobMode');
+    const mode = select.value;
+    if (!['ondie', 'separate', 'physical'].includes(mode) || mode === this.oobMode) return;
+
+    const geom = this.getNandGeometry();
+    let mainData;
+    let oobData;
+    if (this.oobMode === 'physical') {
+      const parsed = this.parsePhysicalNand(this.mainBuffer, geom);
+      mainData = parsed.main;
+      oobData = parsed.oob;
+    } else {
+      mainData = this.mainBuffer;
+      oobData = this.oobBuffer;
+    }
+
+    this.oobMode = mode;
+    if (mode === 'physical') {
+      this.allocateBuffersForChip(this.buildPhysicalNand(mainData, oobData, geom), null);
+    } else {
+      this.allocateBuffersForChip(mainData, oobData);
+    }
+    this.oobMismatchSet.clear();
+    this.refreshConditionalTabs();
+    this.updateNandOobHint();
+    this.log(`NAND OOB 处理方式已切换为: ${select.options[select.selectedIndex].text}`);
+  },
+
+  updateNandOobHint() {
+    const hint = document.getElementById('nandOobHint');
+    if (!hint) return;
+    const text = {
+      ondie: '只编辑主数据；OOB/ECC 由芯片片上 ECC 自动生成，OOB 标签隐藏。',
+      separate: '主数据与 OOB 分开编辑；写入时按页拼接，OOB 标签可编辑。',
+      physical: '主存储器按“主区 + OOB”的物理页排列显示，OOB 直接在主区中编辑。'
+    }[this.oobMode] || '';
+    hint.textContent = text;
+  },
+
   selectChipPreset(chip, logChange = true) {
     this.currentChip = { ...chip };
+    this._nandEccState = null;
 
     const tabs = { I2C: 'tabTypeI2C', SPI_NOR: 'tabTypeNOR', SPI_NAND: 'tabTypeNAND' };
     Object.entries(tabs).forEach(([k, id]) => {
@@ -38,9 +120,11 @@ Object.assign(ProgrammerApp.prototype, {
 
     const rowErase = document.getElementById('rowEraseSize');
     const panelI2c = document.getElementById('panelI2cConfig');
+    const panelNandOob = document.getElementById('panelNandOob');
 
     if (chip.type === 'I2C') {
       rowErase.classList.add('hidden');
+      panelNandOob.classList.add('hidden');
       panelI2c.classList.remove('hidden');
       document.getElementById('i2cAddrBytes').value = String(chip.addrBytes || 1);
       document.getElementById('i2cBlkBits').value = String(chip.blkBits || 0);
@@ -48,12 +132,16 @@ Object.assign(ProgrammerApp.prototype, {
     } else if (chip.type === 'SPI_NOR') {
       rowErase.classList.remove('hidden');
       document.getElementById('inpEraseSize').value = chip.erase || 4096;
+      panelNandOob.classList.add('hidden');
       panelI2c.classList.add('hidden');
       document.getElementById('svgChipLabel').textContent = '25Qxx';
     } else if (chip.type === 'SPI_NAND') {
       rowErase.classList.remove('hidden');
       document.getElementById('inpEraseSize').value = chip.erase || 131072;
+      panelNandOob.classList.remove('hidden');
       panelI2c.classList.add('hidden');
+      document.getElementById('nandOobMode').value = this.oobMode;
+      this.updateNandOobHint();
       document.getElementById('oobBadge').textContent = `${chip.oob || 64}B/页`;
       document.getElementById('svgChipLabel').textContent = '35M/25N';
     }
@@ -82,25 +170,36 @@ Object.assign(ProgrammerApp.prototype, {
     this.allocateBuffersForChip();
   },
 
-  allocateBuffersForChip() {
-    // Support up to 128 MB virtualized buffer
-    const mainSize = Math.min(this.currentChip.size, 128 * 1024 * 1024);
+  allocateBuffersForChip(mainData = null, oobData = null) {
+    const isNand = this.currentChip.type === 'SPI_NAND';
+    const geom = this.getNandGeometry();
+    let mainSize = Math.min(this.currentChip.size, 128 * 1024 * 1024);
+    if (isNand && this.oobMode === 'physical') mainSize = geom.physicalSize;
+
     const newMain = new Uint8Array(mainSize);
     newMain.fill(0xFF);
-    if (this.mainBuffer) {
+    if (mainData) {
+      newMain.set(mainData.subarray(0, Math.min(mainData.length, mainSize)));
+    } else if (this.mainBuffer && !(isNand && this.oobMode === 'physical')) {
       newMain.set(this.mainBuffer.subarray(0, Math.min(this.mainBuffer.length, mainSize)));
     }
     this.mainBuffer = newMain;
-    document.getElementById('lblMainBufSize').textContent = this.formatByteSize(mainSize);
+    const suffix = isNand && this.oobMode === 'physical' ? ' 物理' : '';
+    document.getElementById('lblMainBufSize').textContent = this.formatByteSize(mainSize) + suffix;
 
-    // Allocate OOB buffer for NAND
-    const oobPerPage = this.currentChip.oob || 64;
-    const pageCount = Math.min(65536, Math.ceil(mainSize / (this.currentChip.page || 2048)));
+    // Always keep an OOB buffer for NAND reads/conversion. It is only exposed
+    // as a separate editor tab in "separate" mode.
+    const oobPerPage = isNand ? geom.oob : 64;
+    const pageCount = isNand ? geom.pages : Math.min(65536, Math.ceil(mainSize / (this.currentChip.page || 2048)));
     this.oobBuffer = new Uint8Array(pageCount * oobPerPage);
     this.oobBuffer.fill(0xFF);
+    if (oobData) {
+      this.oobBuffer.set(oobData.subarray(0, Math.min(oobData.length, this.oobBuffer.length)));
+    }
 
     this.modifiedSet.clear();
     this.mismatchSet.clear();
+    this.oobMismatchSet.clear();
     this.selectedOffset = 0;
     this.setupHexVirtualScroll();
     this.updateCursorStats(true);

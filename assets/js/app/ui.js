@@ -5,7 +5,7 @@ import { applyLanguage } from '../i18n.js';
 // Workspace tabs, dropdowns and chip selection modal.
 Object.assign(ProgrammerApp.prototype, {
   switchWorkspaceTab(tab) {
-    if (tab === 'oob' && this.currentChip.type !== 'SPI_NAND') tab = 'hex';
+    if (tab === 'oob' && (this.currentChip.type !== 'SPI_NAND' || this.oobMode !== 'separate')) tab = 'hex';
     if ((tab === 'sniffer' || tab === 'ep0') && !this.showUsbDebug) tab = 'hex';
     this.activeViewTab = tab;
     const hexView = document.getElementById('viewHexEditor');
@@ -52,8 +52,9 @@ Object.assign(ProgrammerApp.prototype, {
     const isNand = this.currentChip?.type === 'SPI_NAND';
     const showDebug = !!this.showUsbDebug;
 
-    // NAND OOB 只在 NAND 芯片下显示
-    document.getElementById('tabOobMem')?.classList.toggle('hidden', !isNand);
+    // NAND OOB 只在 NAND 芯片且采用独立 OOB 处理时显示
+    const showOob = isNand && this.oobMode === 'separate';
+    document.getElementById('tabOobMem')?.classList.toggle('hidden', !showOob);
 
     // USB 调试：调试面板、抓包标签和 EP0 标签一起显示/隐藏
     document.getElementById('usbDebugPanel')?.classList.toggle('hidden', !showDebug);
@@ -61,7 +62,7 @@ Object.assign(ProgrammerApp.prototype, {
     document.getElementById('tabEp0')?.classList.toggle('hidden', !showDebug);
 
     const activeIsHidden =
-      (!isNand && this.activeViewTab === 'oob') ||
+      (!showOob && this.activeViewTab === 'oob') ||
       (!showDebug && (this.activeViewTab === 'sniffer' || this.activeViewTab === 'ep0'));
 
     if (activeIsHidden) this.switchWorkspaceTab('hex');

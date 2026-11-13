@@ -20,6 +20,7 @@ Object.assign(ProgrammerApp.prototype, {
     }
     this.modifiedSet.clear();
     this.mismatchSet.clear();
+    this.oobMismatchSet.clear();
     this.renderVisibleHexRows();
     this.updateCursorStats(true);
   },
@@ -31,6 +32,7 @@ Object.assign(ProgrammerApp.prototype, {
     }
     this.modifiedSet.clear();
     this.mismatchSet.clear();
+    this.oobMismatchSet.clear();
     this.renderVisibleHexRows();
     this.updateCursorStats(true);
     this.log(`已生成全片测试固件数据 (${this.mainBuffer.length.toLocaleString()} B, CRC32=${document.getElementById('lblCrc32').textContent})。`);
@@ -50,6 +52,7 @@ Object.assign(ProgrammerApp.prototype, {
     this.mainBuffer.set(raw.subarray(0, copyLen), 0);
     this.modifiedSet.clear();
     this.mismatchSet.clear();
+    this.oobMismatchSet.clear();
     this.renderVisibleHexRows();
     this.updateCursorStats(true);
     this.log(`已载入文件 "${file.name}": 文件大小=${raw.length.toLocaleString()} B, 写入缓冲区=${copyLen.toLocaleString()} B, CRC32=${document.getElementById('lblCrc32').textContent}`);

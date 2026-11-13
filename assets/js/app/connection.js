@@ -79,6 +79,7 @@ Object.assign(ProgrammerApp.prototype, {
     if (this.connected) {
       await this.driver.disconnect();
       this.connected = false;
+      this._nandEccState = null;
       this.updateConnectionUI();
       this.log('设备已断开。');
       return;

@@ -9,6 +9,20 @@ Object.assign(ProgrammerApp.prototype, {
     await this.driver.setSpiCfg(2, 0);
   },
 
+  async applyNandEccMode() {
+    if (this.currentChip.type !== 'SPI_NAND') return;
+    const enable = this.oobMode === 'ondie';
+    if (this._nandEccState === enable) return;
+    try {
+      await this.driver.streamWrite([0x1F, 0xB0, enable ? 0x10 : 0x00], null);
+      this._nandEccState = enable;
+      this.log(`SPI NAND 片上 ECC ${enable ? '已开启 (B0h=0x10)' : '已关闭 (B0h=0x00)'}`);
+    } catch (err) {
+      this._nandEccState = null;
+      this.log(`SPI NAND 片上 ECC 设置失败: ${err.message}`);
+    }
+  },
+
   async syncI2cConfigToDevice() {
     const dev7 = parseInt(document.getElementById('i2cDevAddr').value, 16) || 0x50;
     const addrBytes = parseInt(document.getElementById('i2cAddrBytes').value, 10) || 1;
@@ -112,13 +126,14 @@ Object.assign(ProgrammerApp.prototype, {
         }
       } else if (this.currentChip.type === 'SPI_NAND') {
         await this.applySpiConfig();
-        const pageSize = this.currentChip.page || 2048;
-        const { oobSize, fastCache } = this.getStorageOptions();
-        const stride = pageSize + oobSize;
+        await this.applyNandEccMode();
+        const geom = this.getNandGeometry();
+        const { page: pageSize, oob: oobSize, stride, pages: totalPages } = geom;
+        const { fastCache } = this.getStorageOptions();
+        const isPhysical = this.oobMode === 'physical';
 
         await this.driver.nandSetCfg(pageSize, oobSize, fastCache);
 
-        const totalPages = Math.ceil(total / pageSize);
         // Read 64 pages (~135 KB) per CMD_NAND_READ_PAGES command!
         const batchPages = 64;
 
@@ -128,22 +143,31 @@ Object.assign(ProgrammerApp.prototype, {
           const np = Math.min(batchPages, totalPages - p);
           const rawPages = await this.driver.nandReadPagesAccel(p, np, stride);
 
-          // De-interleave Main Area and OOB Spare Area into their respective buffers
-          for (let i = 0; i < np; i++) {
-            const pageIdx = p + i;
-            const srcOff = i * stride;
-            const mainDstOff = pageIdx * pageSize;
-            if (mainDstOff < this.mainBuffer.length) {
-              this.mainBuffer.set(rawPages.subarray(srcOff, srcOff + pageSize), mainDstOff);
-            }
-            const oobDstOff = pageIdx * oobSize;
-            if (oobDstOff + oobSize <= this.oobBuffer.length) {
-              this.oobBuffer.set(rawPages.subarray(srcOff + pageSize, srcOff + stride), oobDstOff);
+          if (isPhysical) {
+            const dst = p * stride;
+            const len = Math.min(np * stride, this.mainBuffer.length - dst);
+            if (len > 0) this.mainBuffer.set(rawPages.subarray(0, len), dst);
+          } else {
+            // De-interleave Main Area and OOB Spare Area into their respective buffers.
+            for (let i = 0; i < np; i++) {
+              const pageIdx = p + i;
+              const srcOff = i * stride;
+              const mainDstOff = pageIdx * pageSize;
+              if (mainDstOff < this.mainBuffer.length) {
+                const copyLen = Math.min(pageSize, this.mainBuffer.length - mainDstOff);
+                this.mainBuffer.set(rawPages.subarray(srcOff, srcOff + copyLen), mainDstOff);
+              }
+              const oobDstOff = pageIdx * oobSize;
+              if (oobDstOff + oobSize <= this.oobBuffer.length) {
+                this.oobBuffer.set(rawPages.subarray(srcOff + pageSize, srcOff + stride), oobDstOff);
+              }
             }
           }
 
-          const doneMain = Math.min(total, (p + np) * pageSize);
-          this.updateProgressTelemetry(doneMain, total, t0, np * stride, performance.now() - tc, '满速读 NAND');
+          const done = isPhysical
+            ? Math.min(total, (p + np) * stride)
+            : Math.min(total, (p + np) * pageSize);
+          this.updateProgressTelemetry(done, total, t0, np * stride, performance.now() - tc, '满速读 NAND');
         }
       }
 
@@ -151,6 +175,7 @@ Object.assign(ProgrammerApp.prototype, {
       const avgKib = (total / 1024) / elapsedSec;
       this.modifiedSet.clear();
       this.mismatchSet.clear();
+      this.oobMismatchSet.clear();
       this.renderVisibleHexRows();
       this.updateCursorStats(true);
       this.log(`读取完成! 总计 ${total.toLocaleString()} B | 耗时 ${elapsedSec.toFixed(2)} s | 平均速度: ${avgKib.toFixed(1)} KiB/s | CRC32=${document.getElementById('lblCrc32').textContent}`);
@@ -283,12 +308,14 @@ Object.assign(ProgrammerApp.prototype, {
         }
       } else if (this.currentChip.type === 'SPI_NAND') {
         await this.applySpiConfig();
-        const pageSize = this.currentChip.page || 2048;
-        const { oobSize, fastCache } = this.getStorageOptions();
-        const stride = pageSize + oobSize;
+        await this.applyNandEccMode();
+        const geom = this.getNandGeometry();
+        const { page: pageSize, oob: oobSize, stride, pages: totalPages } = geom;
+        const { fastCache } = this.getStorageOptions();
+        const isPhysical = this.oobMode === 'physical';
+        const useOob = this.oobMode === 'separate';
 
         await this.driver.nandSetCfg(pageSize, oobSize, fastCache);
-        const totalPages = Math.ceil(total / pageSize);
         const batchPages = 32; // 32 pages (~67.5 KB) per burst
 
         for (let p = 0; p < totalPages; p += batchPages) {
@@ -298,22 +325,34 @@ Object.assign(ProgrammerApp.prototype, {
           const burstBuf = new Uint8Array(np * stride);
           burstBuf.fill(0xFF);
 
-          for (let i = 0; i < np; i++) {
-            const pageIdx = p + i;
-            const mainOff = pageIdx * pageSize;
-            const copyLen = Math.min(pageSize, Math.max(0, total - mainOff));
-            if (copyLen > 0) {
-              burstBuf.set(this.mainBuffer.subarray(mainOff, mainOff + copyLen), i * stride);
-            }
-            const oobOff = pageIdx * oobSize;
-            if (oobOff + oobSize <= this.oobBuffer.length) {
-              burstBuf.set(this.oobBuffer.subarray(oobOff, oobOff + oobSize), i * stride + pageSize);
+          if (isPhysical) {
+            const src = p * stride;
+            const len = Math.min(np * stride, this.mainBuffer.length - src);
+            if (len > 0) burstBuf.set(this.mainBuffer.subarray(src, src + len), 0);
+          } else {
+            for (let i = 0; i < np; i++) {
+              const pageIdx = p + i;
+              const mainOff = pageIdx * pageSize;
+              const copyLen = Math.min(pageSize, Math.max(0, total - mainOff));
+              if (copyLen > 0) {
+                burstBuf.set(this.mainBuffer.subarray(mainOff, mainOff + copyLen), i * stride);
+              }
+              if (useOob) {
+                const oobOff = pageIdx * oobSize;
+                if (oobOff + oobSize <= this.oobBuffer.length) {
+                  burstBuf.set(this.oobBuffer.subarray(oobOff, oobOff + oobSize), i * stride + pageSize);
+                }
+              }
+              // ondie: leave the OOB area as 0xFF; the NAND controller
+              // generates ECC into the spare area.
             }
           }
 
           await this.driver.nandProgramPagesAccel(p, np, burstBuf);
-          const doneMain = Math.min(total, (p + np) * pageSize);
-          this.updateProgressTelemetry(doneMain, total, t0, np * stride, performance.now() - tc, '满速写 NAND');
+          const done = isPhysical
+            ? Math.min(total, (p + np) * stride)
+            : Math.min(total, (p + np) * pageSize);
+          this.updateProgressTelemetry(done, total, t0, np * stride, performance.now() - tc, '满速写 NAND');
         }
       }
 
@@ -343,12 +382,17 @@ Object.assign(ProgrammerApp.prototype, {
     const total = this.mainBuffer.length;
     const { chunkBytes } = this.getPipelineConfig();
     this.mismatchSet.clear();
+    this.oobMismatchSet.clear();
 
     this.log(`开始满速校验 [${this.currentChip.name}] (${total.toLocaleString()} B)...`);
     try {
       let diffCount = 0;
+      let mainDiffCount = 0;
+      let oobDiffCount = 0;
       let firstDiffAddr = -1;
+      let firstOobDiffAddr = -1;
       let firstChipVal = 0, firstBufVal = 0;
+      let firstOobChipVal = 0, firstOobBufVal = 0;
 
       if (this.currentChip.type === 'I2C') {
         await this.syncI2cConfigToDevice();
@@ -393,43 +437,98 @@ Object.assign(ProgrammerApp.prototype, {
         }
       } else if (this.currentChip.type === 'SPI_NAND') {
         await this.applySpiConfig();
-        const pageSize = this.currentChip.page || 2048;
-        const { oobSize, fastCache } = this.getStorageOptions();
-        const stride = pageSize + oobSize;
+        await this.applyNandEccMode();
+        const geom = this.getNandGeometry();
+        const { page: pageSize, oob: oobSize, stride, pages: totalPages } = geom;
+        const { fastCache } = this.getStorageOptions();
+        const isPhysical = this.oobMode === 'physical';
         await this.driver.nandSetCfg(pageSize, oobSize, fastCache);
 
-        const totalPages = Math.ceil(total / pageSize);
         const batchPages = 64;
         for (let p = 0; p < totalPages; p += batchPages) {
           if (this.abortRequested) throw new Error('用户中止校验');
           const tc = performance.now();
           const np = Math.min(batchPages, totalPages - p);
           const rawPages = await this.driver.nandReadPagesAccel(p, np, stride);
-          for (let i = 0; i < np; i++) {
-            const pageOff = (p + i) * pageSize;
-            const srcOff = i * stride;
-            const checkLen = Math.min(pageSize, total - pageOff);
-            for (let b = 0; b < checkLen; b++) {
-              if (rawPages[srcOff + b] !== this.mainBuffer[pageOff + b]) {
-                diffCount++;
-                if (this.mismatchSet.size < 512) this.mismatchSet.add(pageOff + b);
-                if (firstDiffAddr < 0) {
-                  firstDiffAddr = pageOff + b;
-                  firstChipVal = rawPages[srcOff + b];
-                  firstBufVal = this.mainBuffer[pageOff + b];
+
+          if (isPhysical) {
+            for (let i = 0; i < np; i++) {
+              const physOff = (p + i) * stride;
+              const srcOff = i * stride;
+              const checkLen = Math.min(stride, total - physOff);
+              for (let b = 0; b < checkLen; b++) {
+                if (rawPages[srcOff + b] !== this.mainBuffer[physOff + b]) {
+                  diffCount++;
+                  mainDiffCount++;
+                  if (this.mismatchSet.size < 512) this.mismatchSet.add(physOff + b);
+                  if (firstDiffAddr < 0) {
+                    firstDiffAddr = physOff + b;
+                    firstChipVal = rawPages[srcOff + b];
+                    firstBufVal = this.mainBuffer[physOff + b];
+                  }
+                }
+              }
+            }
+          } else {
+            for (let i = 0; i < np; i++) {
+              const pageOff = (p + i) * pageSize;
+              const srcOff = i * stride;
+              const checkLen = Math.min(pageSize, total - pageOff);
+              for (let b = 0; b < checkLen; b++) {
+                if (rawPages[srcOff + b] !== this.mainBuffer[pageOff + b]) {
+                  diffCount++;
+                  mainDiffCount++;
+                  if (this.mismatchSet.size < 512) this.mismatchSet.add(pageOff + b);
+                  if (firstDiffAddr < 0) {
+                    firstDiffAddr = pageOff + b;
+                    firstChipVal = rawPages[srcOff + b];
+                    firstBufVal = this.mainBuffer[pageOff + b];
+                  }
+                }
+              }
+
+              // Independent OOB mode: OOB is user-managed, so verify it too.
+              if (this.oobMode === 'separate') {
+                for (let b = 0; b < oobSize; b++) {
+                  const oobOff = (p + i) * oobSize + b;
+                  const srcOob = srcOff + pageSize + b;
+                  if (oobOff >= this.oobBuffer.length) break;
+                  if (rawPages[srcOob] !== this.oobBuffer[oobOff]) {
+                    diffCount++;
+                    oobDiffCount++;
+                    if (this.oobMismatchSet.size < 512) this.oobMismatchSet.add(oobOff);
+                    if (firstOobDiffAddr < 0) {
+                      firstOobDiffAddr = oobOff;
+                      firstOobChipVal = rawPages[srcOob];
+                      firstOobBufVal = this.oobBuffer[oobOff];
+                    }
+                  }
                 }
               }
             }
           }
-          this.updateProgressTelemetry(Math.min(total, (p + np) * pageSize), total, t0, np * stride, performance.now() - tc, '满速校验 NAND');
+
+          const done = isPhysical
+            ? Math.min(total, (p + np) * stride)
+            : Math.min(total, (p + np) * pageSize);
+          this.updateProgressTelemetry(done, total, t0, np * stride, performance.now() - tc, '满速校验 NAND');
         }
       }
 
       const elapsedSec = Math.max(0.001, (performance.now() - t0) / 1000);
       const avgKib = (total / 1024) / elapsedSec;
       if (diffCount > 0) {
-        this.gotoAddress(firstDiffAddr);
-        this.log(`校验发现差异! 共 ${diffCount.toLocaleString()} 字节不一致 | 首处差异地址: 0x${firstDiffAddr.toString(16).padStart(8,'0').toUpperCase()} (芯片=0x${firstChipVal.toString(16).padStart(2,'0')}, 缓冲区=0x${firstBufVal.toString(16).padStart(2,'0')})`);
+        const parts = [];
+        if (mainDiffCount > 0) parts.push(`主区/物理区 ${mainDiffCount.toLocaleString()} 字节`);
+        if (oobDiffCount > 0) parts.push(`OOB ${oobDiffCount.toLocaleString()} 字节`);
+        if (firstDiffAddr >= 0) {
+          this.gotoAddress(firstDiffAddr);
+          this.log(`校验发现差异! 共 ${diffCount.toLocaleString()} 字节不一致 (${parts.join(' / ')}) | 首处差异地址: 0x${firstDiffAddr.toString(16).padStart(8,'0').toUpperCase()} (芯片=0x${firstChipVal.toString(16).padStart(2,'0')}, 缓冲区=0x${firstBufVal.toString(16).padStart(2,'0')})`);
+        } else {
+          this.switchWorkspaceTab('oob');
+          this.gotoAddress(firstOobDiffAddr);
+          this.log(`校验发现差异! 共 ${diffCount.toLocaleString()} 字节不一致 (${parts.join(' / ')}) | 首处 OOB 差异地址: 0x${firstOobDiffAddr.toString(16).padStart(8,'0').toUpperCase()} (芯片=0x${firstOobChipVal.toString(16).padStart(2,'0')}, 缓冲区=0x${firstOobBufVal.toString(16).padStart(2,'0')})`);
+        }
       } else {
         this.log(`校验 100% 通过 (Verify OK)! 全部 ${total.toLocaleString()} 字节完全一致 | 耗时 ${elapsedSec.toFixed(2)} s (${avgKib.toFixed(1)} KiB/s)`);
       }

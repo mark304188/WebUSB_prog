@@ -405,6 +405,19 @@
         </div>
       </div>
 
+      <!-- NAND OOB Handling -->
+      <div id="panelNandOob" class="hidden group-box p-2.5 shadow-2xs">
+        <span class="group-box-title">NAND OOB 处理</span>
+        <div class="space-y-2 text-xs">
+          <select id="nandOobMode" onchange="app.onNandOobModeChange()" class="w-full bg-white border border-slate-300 rounded px-1.5 py-1 text-xs">
+            <option value="ondie" selected>On-die ECC 生成（默认）</option>
+            <option value="separate">独立 OOB 编辑/写入</option>
+            <option value="physical">主存储器物理排列（含 OOB）</option>
+          </select>
+          <p id="nandOobHint" class="text-[10px] text-slate-500 leading-relaxed"></p>
+        </div>
+      </div>
+
       <!-- Dynamic Protocol Options Box: I2C Options -->
       <div id="panelI2cConfig" class="hidden group-box p-2.5 shadow-2xs">
         <span class="group-box-title">I2C 高级选项 (CMD_I2C_CFG 0x51)</span>
