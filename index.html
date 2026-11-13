@@ -323,7 +323,7 @@
 
         <!-- Selected Chip Name Box with PDF Icon -->
         <div class="relative flex items-center bg-white border border-slate-300 rounded px-2 py-1.5 mb-2 shadow-2xs">
-          <input id="chipNameInput" type="text" value="W25Q64JV [3.3V]" readonly class="w-full text-center font-bold text-xs text-slate-800 bg-transparent focus:outline-none cursor-pointer" onclick="app.openChipSearchModal()" title="点击选择或搜索芯片型号" />
+          <input id="chipNameInput" type="text" value="W25Q64" readonly class="w-full text-center font-bold text-xs text-slate-800 bg-transparent focus:outline-none cursor-pointer" onclick="app.openChipSearchModal()" title="点击选择或搜索芯片型号" />
           <button onclick="app.searchDatasheet()" title="复制芯片型号（用于离线查阅数据手册）" class="text-rose-600 hover:text-rose-700 shrink-0 ml-1">
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 2l5 5h-5V4zM8.5 15.5c.8-1.5 1.5-3.2 1.9-4.8.5 1.4 1.3 2.8 2.3 3.8-1.5.3-2.9.6-4.2 1z"/>
@@ -731,7 +731,8 @@
         </select>
       </div>
       <div class="flex-1 overflow-y-auto divide-y divide-slate-200 text-xs" id="chipDbListContainer"></div>
-      <div class="bg-slate-100 px-4 py-2 border-t border-slate-200 flex justify-end">
+      <div class="bg-slate-100 px-4 py-2 border-t border-slate-200 flex items-center justify-between gap-3">
+        <span id="chipDbCount" class="text-[11px] text-slate-500 mono"></span>
         <button onclick="app.closeChipSearchModal()" class="px-4 py-1 bg-slate-200 hover:bg-slate-300 rounded text-xs font-medium text-slate-700">关闭</button>
       </div>
     </div>

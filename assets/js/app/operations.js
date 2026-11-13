@@ -55,7 +55,10 @@ Object.assign(ProgrammerApp.prototype, {
       const nandId16 = (b2 << 8) | b3;
 
       this.log(`JEDEC ID 原始回包: [${Array.from(rx).map(x=>x.toString(16).padStart(2,'0').toUpperCase()).join(' ')}]`);
-      const matched = CHIP_DATABASE.find(c => c.jedec === jedec24 || c.jedec === nandId16);
+      const matched = CHIP_DATABASE.find(c =>
+            c.jedec === jedec24 || c.jedec === nandId16 ||
+            (Array.isArray(c.ids) && (c.ids.includes(jedec24) || c.ids.includes(nandId16)))
+          );
       if (matched) {
         this.log(`自动识别成功 -> ${matched.name} (${matched.vendor}, 容量=${this.formatByteSize(matched.size)})`);
         this.selectChipPreset(matched, false);

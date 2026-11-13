@@ -1,4 +1,5 @@
-// Built-in chip presets: I2C 24Cxx / SPI NOR 25-series / SPI NAND
+// Built-in presets for protocols not covered by the spiflash database (I2C 24Cxx).
+// SPI NOR/NAND presets are loaded from assets/data/spiflash.json.
 export const CHIP_DATABASE = [
   // I2C 24Cxx EEPROM Series
   { name: '24C01 [3.3V]', type: 'I2C', vendor: 'GENERIC', size: 128, page: 8, addrBytes: 1, blkBits: 0 },
@@ -13,22 +14,83 @@ export const CHIP_DATABASE = [
   { name: '24C512 [3.3V]', type: 'I2C', vendor: 'MICROCHIP', size: 65536, page: 128, addrBytes: 2, blkBits: 0 },
   { name: '24C1024 [3.3V]', type: 'I2C', vendor: 'ATMEL', size: 131072, page: 256, addrBytes: 2, blkBits: 1 },
 
-  // SPI NOR Flash (25 Series)
-  { name: 'W25Q16JV [3.3V]', type: 'SPI_NOR', vendor: 'WINBOND', jedec: 0xEF4015, size: 2097152, page: 256, erase: 4096 },
-  { name: 'W25Q32JV [3.3V]', type: 'SPI_NOR', vendor: 'WINBOND', jedec: 0xEF4016, size: 4194304, page: 256, erase: 4096 },
-  { name: 'W25Q64JV [3.3V]', type: 'SPI_NOR', vendor: 'WINBOND', jedec: 0xEF4017, size: 8388608, page: 256, erase: 4096 },
-  { name: 'W25Q128JV [3.3V]', type: 'SPI_NOR', vendor: 'WINBOND', jedec: 0xEF4018, size: 16777216, page: 256, erase: 4096 },
-  { name: 'W25Q256JV [3.3V]', type: 'SPI_NOR', vendor: 'WINBOND', jedec: 0xEF4019, size: 33554432, page: 256, erase: 4096, addr4B: true },
-  { name: 'GD25Q32C [3.3V]', type: 'SPI_NOR', vendor: 'GIGADEVICE', jedec: 0xC84016, size: 4194304, page: 256, erase: 4096 },
-  { name: 'GD25Q64C [3.3V]', type: 'SPI_NOR', vendor: 'GIGADEVICE', jedec: 0xC84017, size: 8388608, page: 256, erase: 4096 },
-  { name: 'GD25Q128C [3.3V]', type: 'SPI_NOR', vendor: 'GIGADEVICE', jedec: 0xC84018, size: 16777216, page: 256, erase: 4096 },
-  { name: 'MX25L6406E [3.3V]', type: 'SPI_NOR', vendor: 'MACRONIX', jedec: 0xC22017, size: 8388608, page: 256, erase: 4096 },
-  { name: 'EN25Q64 [3.3V]', type: 'SPI_NOR', vendor: 'EON', jedec: 0x1C3017, size: 8388608, page: 256, erase: 4096 },
-
-  // SPI NAND Flash
-  { name: 'DS35M1GA [3.3V]', type: 'SPI_NAND', vendor: 'DOSILICON', jedec: 0xE571, size: 134217728, page: 2048, oob: 64, erase: 131072 },
-  { name: 'W25N01GV [3.3V]', type: 'SPI_NAND', vendor: 'WINBOND', jedec: 0xEFAA21, size: 134217728, page: 2048, oob: 64, erase: 131072 },
-  { name: 'GD5F1GQ4UB [3.3V]', type: 'SPI_NAND', vendor: 'GIGADEVICE', jedec: 0xC8D1, size: 134217728, page: 2048, oob: 64, erase: 131072 },
-  { name: 'F50L1G41LB [3.3V]', type: 'SPI_NAND', vendor: 'ESMT', jedec: 0xC8017F, size: 134217728, page: 2048, oob: 64, erase: 131072 },
-  { name: 'DS35M1GA-FastSim [4MB]', type: 'SPI_NAND', vendor: 'DOSILICON-SIM', jedec: 0xE571, size: 4194304, page: 2048, oob: 64, erase: 131072 },
 ];
+
+let chipDbPromise = null;
+
+/**
+ * Load the merged SPI flash database generated from spiflash.
+ * The built-in presets stay first; generated entries are de-duplicated by
+ * name/JEDEC id so existing presets and their UI labels keep priority.
+ */
+export async function loadSpiflashDatabase() {
+  if (chipDbPromise) return chipDbPromise;
+
+  chipDbPromise = (async () => {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      let response;
+      try {
+        response = await fetch(new URL('../data/spiflash.json', import.meta.url), { signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      const chips = Array.isArray(payload.chips) ? payload.chips : [];
+
+      const normalizeName = name => String(name || '').split('[')[0].trim().toLowerCase();
+      const knownNames = new Set(CHIP_DATABASE.map(chip => normalizeName(chip.name)));
+      const knownIds = new Set();
+      for (const chip of CHIP_DATABASE) {
+        if (Number.isFinite(chip.jedec)) knownIds.add(chip.jedec);
+        if (Array.isArray(chip.ids)) chip.ids.forEach(id => knownIds.add(id));
+      }
+
+      let added = 0;
+      const sorted = chips
+        .filter(chip => chip && chip.name && Number.isFinite(Number(chip.size)))
+        .sort((a, b) => `${a.vendor || ''} ${a.name}`.localeCompare(`${b.vendor || ''} ${b.name}`));
+
+      for (const chip of sorted) {
+        const isNand = chip.type === 'SPI_NAND';
+        const ids = (Array.isArray(chip.ids) ? chip.ids : [chip.jedec])
+          .map(Number)
+          .filter(Number.isFinite);
+        const jedec = Number(chip.jedec);
+        if (!ids.length && !Number.isFinite(jedec)) continue;
+        if (ids.length === 0 && Number.isFinite(jedec)) ids.push(jedec);
+
+        const normalized = normalizeName(chip.name);
+        if (knownNames.has(normalized)) continue;
+        if (ids.some(id => knownIds.has(id))) continue;
+
+        const entry = {
+          name: String(chip.name),
+          type: isNand ? 'SPI_NAND' : 'SPI_NOR',
+          vendor: String(chip.vendor || 'UNKNOWN'),
+          size: Number(chip.size),
+          page: Number(chip.page) || (isNand ? 2048 : 256),
+          erase: Number(chip.erase) || (isNand ? 131072 : 4096),
+          jedec: Number.isFinite(jedec) ? jedec : ids[0],
+          ids,
+          addr4B: !!chip.addr4B,
+          aliases: Array.isArray(chip.aliases) ? chip.aliases.map(String) : []
+        };
+        if (isNand) entry.oob = Number(chip.oob) || 64;
+
+        CHIP_DATABASE.push(entry);
+        knownNames.add(normalized);
+        ids.forEach(id => knownIds.add(id));
+        added++;
+      }
+
+      return { ok: true, total: chips.length, added, error: null };
+    } catch (err) {
+      return { ok: false, total: 0, added: 0, error: err.message };
+    }
+  })();
+
+  return chipDbPromise;
+}

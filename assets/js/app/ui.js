@@ -103,9 +103,13 @@ Object.assign(ProgrammerApp.prototype, {
     const filtered = CHIP_DATABASE.filter(c => {
       if (cat !== 'ALL' && c.type !== cat) return false;
       const jedecHex = c.jedec ? c.jedec.toString(16).toLowerCase() : '';
-      if (q && !c.name.toLowerCase().includes(q) && !c.vendor.toLowerCase().includes(q) && !jedecHex.includes(q)) return false;
+      const aliasHit = (c.aliases || []).some(name => name.toLowerCase().includes(q));
+      if (q && !c.name.toLowerCase().includes(q) && !c.vendor.toLowerCase().includes(q) && !jedecHex.includes(q) && !aliasHit) return false;
       return true;
     });
+
+    const count = document.getElementById('chipDbCount');
+    if (count) count.textContent = `显示 ${filtered.length} / ${CHIP_DATABASE.length} 个型号`;
 
     container.innerHTML = filtered.map(c => {
       const badge = c.type === 'I2C'

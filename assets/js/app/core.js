@@ -10,8 +10,13 @@ export class ProgrammerApp {
     this.busy = false;
     this.abortRequested = false;
 
-    // Default to W25Q64JV (8MB) so user can immediately experience 660 KiB/s high-speed transfers
-    this.currentChip = { ...CHIP_DATABASE[13] };
+    // Prefer the imported 8 MB W25Q64 entry; fall back to any SPI NOR,
+    // then to the built-in I2C presets if the database could not be loaded.
+    const defaultChip =
+      CHIP_DATABASE.find(c => c.type === 'SPI_NOR' && c.name === 'W25Q64') ||
+      CHIP_DATABASE.find(c => c.type === 'SPI_NOR') ||
+      CHIP_DATABASE[0];
+    this.currentChip = { ...defaultChip };
     this.mainBuffer = new Uint8Array(this.currentChip.size);
     this.mainBuffer.fill(0xFF);
     this.oobBuffer = new Uint8Array(2048 * 64);

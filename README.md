@@ -15,6 +15,8 @@
 │   │   ├── fonts.css           # 本地 @font-face
 │   │   ├── tailwind.css        # Tailwind CLI 预编译产物
 │   │   └── tailwind.source.css # Tailwind 源入口
+│   ├── data/
+│   │   └── spiflash.json       # 由 spiflash 生成的 SPI NOR/NAND 芯片库
 │   ├── fonts/                  # Inter / JetBrains Mono（本地字体）
 │   └── js/
 │       ├── main.js             # 模块入口，挂载全局 app
@@ -32,6 +34,9 @@
 │           ├── operations.js   # 读/写/擦除/校验/基准测试
 │           ├── status.js       # 状态寄存器、写保护、GPIO
 │           └── ui.js           # 标签页、下拉菜单、芯片选择弹窗
+├── tools/
+│   ├── import_spiflash.py      # 重新生成 assets/data/spiflash.json
+│   └── postbuild-css.mjs
 ├── tailwind.config.js
 ├── package.json                # 仅用于重新生成 Tailwind CSS
 └── README.md
@@ -54,6 +59,17 @@ CH341A 模式当前只实现 SPI。I2C、GPIO 和 EP0 厂商诊断在 CH341A 模
 
 SPI 时钟固定为自动 `div=2 (12 MHz) / Mode 0`；NOR 4 字节地址、NAND OOB 大小与
 Fast Read Cache 也由芯片预设自动推导，无需手动配置。
+
+## 芯片数据库
+
+`assets/data/spiflash.json` 由 spiflash 项目（Apache-2.0）生成，包含 1300 多个 SPI NOR / NAND 型号，并保留型号别名用于搜索。
+SPI 型号不再保留旧的内置副本；内置列表只保留 spiflash 未覆盖的 I2C 24Cxx。页面启动时通过相对路径加载数据库；如果加载失败，仅 I2C 预设可用。
+
+重新生成（需要本地 spiflash 源码）：
+
+```bash
+PYTHONPATH=/path/to/spiflash/src python3 tools/import_spiflash.py assets/data/spiflash.json
+```
 
 ## 部署到 Cloudflare Pages
 

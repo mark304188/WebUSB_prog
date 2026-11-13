@@ -111,7 +111,7 @@ Object.assign(ProgrammerApp.prototype, {
     if (type === 'I2C') {
       grid.innerHTML = `
         <div class="flex justify-between text-slate-700"><span>Pin 1: A0</span><span class="text-slate-400">P1.4</span></div>
-        <div class="flex justify-between text-slate-700"><span>Pin 8: VCC</span><span class="text-rose-600 font-bold">3.3V</span></div>
+        <div class="flex justify-between text-slate-700"><span>Pin 8: VCC</span><span class="text-slate-500">VCC</span></div>
         <div class="flex justify-between text-slate-700"><span>Pin 2: A1</span><span class="text-slate-400">P1.6</span></div>
         <div class="flex justify-between text-slate-700"><span>Pin 7: WP</span><span class="text-slate-400">P3.4</span></div>
         <div class="flex justify-between text-slate-700"><span>Pin 3: A2</span><span class="text-slate-400">P3.2</span></div>
@@ -122,7 +122,7 @@ Object.assign(ProgrammerApp.prototype, {
     } else {
       grid.innerHTML = `
         <div class="flex justify-between text-slate-700"><span>Pin 1: /CS</span><span class="text-blue-600">P1.4</span></div>
-        <div class="flex justify-between text-slate-700"><span>Pin 8: VCC</span><span class="text-rose-600 font-bold">3.3V</span></div>
+        <div class="flex justify-between text-slate-700"><span>Pin 8: VCC</span><span class="text-slate-500">VCC</span></div>
         <div class="flex justify-between text-slate-700"><span>Pin 2: MISO</span><span class="text-emerald-600">P1.6</span></div>
         <div class="flex justify-between text-slate-700"><span>Pin 7: /HOLD</span><span class="text-slate-400">P3.4</span></div>
         <div class="flex justify-between text-slate-700"><span>Pin 3: /WP</span><span class="text-slate-400">P3.2</span></div>
