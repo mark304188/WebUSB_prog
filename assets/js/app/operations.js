@@ -5,9 +5,8 @@ import { CHIP_DATABASE } from '../chips.js';
 Object.assign(ProgrammerApp.prototype, {
   async applySpiConfig() {
     if (!this.connected) return;
-    const div = parseInt(document.getElementById('spiDivSelect').value, 10) || 2;
-    const mode3 = parseInt(document.getElementById('spiModeSelect').value, 10) || 0;
-    await this.driver.setSpiCfg(div, mode3);
+    // SPI 硬件配置固定为自动满速：div=2 (12 MHz), Mode 0。
+    await this.driver.setSpiCfg(2, 0);
   },
 
   async syncI2cConfigToDevice() {
@@ -93,7 +92,7 @@ Object.assign(ProgrammerApp.prototype, {
         }
       } else if (this.currentChip.type === 'SPI_NOR') {
         await this.applySpiConfig();
-        const use4B = document.getElementById('chkNor4ByteAddr').checked;
+        const { use4ByteAddress: use4B } = this.getStorageOptions();
         if (use4B) await this.driver.streamWrite([0xB7], null); // EN4B
 
         // Stream 64KB / 128KB / 256KB per CMD_STREAM_READ with concurrent 64KB URB queue!
@@ -111,8 +110,7 @@ Object.assign(ProgrammerApp.prototype, {
       } else if (this.currentChip.type === 'SPI_NAND') {
         await this.applySpiConfig();
         const pageSize = this.currentChip.page || 2048;
-        const oobSize = parseInt(document.getElementById('inpNandOob').value, 10) || 64;
-        const fastCache = document.getElementById('chkNandFastCache').checked ? 1 : 0;
+        const { oobSize, fastCache } = this.getStorageOptions();
         const stride = pageSize + oobSize;
 
         await this.driver.nandSetCfg(pageSize, oobSize, fastCache);
@@ -283,8 +281,7 @@ Object.assign(ProgrammerApp.prototype, {
       } else if (this.currentChip.type === 'SPI_NAND') {
         await this.applySpiConfig();
         const pageSize = this.currentChip.page || 2048;
-        const oobSize = parseInt(document.getElementById('inpNandOob').value, 10) || 64;
-        const fastCache = document.getElementById('chkNandFastCache').checked ? 1 : 0;
+        const { oobSize, fastCache } = this.getStorageOptions();
         const stride = pageSize + oobSize;
 
         await this.driver.nandSetCfg(pageSize, oobSize, fastCache);
@@ -394,8 +391,7 @@ Object.assign(ProgrammerApp.prototype, {
       } else if (this.currentChip.type === 'SPI_NAND') {
         await this.applySpiConfig();
         const pageSize = this.currentChip.page || 2048;
-        const oobSize = parseInt(document.getElementById('inpNandOob').value, 10) || 64;
-        const fastCache = document.getElementById('chkNandFastCache').checked ? 1 : 0;
+        const { oobSize, fastCache } = this.getStorageOptions();
         const stride = pageSize + oobSize;
         await this.driver.nandSetCfg(pageSize, oobSize, fastCache);
 

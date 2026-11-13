@@ -21,7 +21,8 @@
 │       ├── constants.js        # CH552 协议常量与状态码
 │       ├── chips.js            # 芯片预设数据库
 │       ├── mock-device.js      # 硬件仿真器（含 USB 吞吐模型）
-│       ├── driver.js           # 高速 WebUSB 驱动
+│       ├── driver.js           # CH552 高速 WebUSB 驱动
+│       ├── ch341-driver.js     # CH341A SPI WebUSB 驱动
 │       └── app/
 │           ├── core.js         # 应用类、事件、日志、进度
 │           ├── connection.js   # 连接模式、WebUSB、EP0 诊断
@@ -38,6 +39,21 @@
 
 `index.html` 中仍使用 `onclick="app.xxx()"` 形式的事件绑定；`assets/js/main.js`
 会把应用实例挂到 `globalThis.app`，因此不需要额外的事件注册代码。
+
+USB 调试选项（USB 抓包、EP0 诊断、抓包策略、指令块粒度 / URB 并发队列）默认隐藏，
+可在左侧「设备连接」面板中勾选「显示 USB 调试选项」开启。传输参数默认使用
+256 KiB 指令块和 8x URB 流水线。NAND OOB 标签页只在当前芯片为 SPI NAND 时显示。
+
+编程器模式使用折叠菜单选择：CH552 使用 CH552 协议；CH341A 使用 WebUSB 访问
+`1A86:5512`，参考 flashrom 的 ch341a_spi.c 实现了 SPI 流协议、CS 控制、NOR/NAND
+读写擦除与忙等待；serprog 仍只保留菜单接口。另有硬件仿真器用于无硬件测试。
+
+CH341A 模式当前只实现 SPI。I2C、GPIO 和 EP0 厂商诊断在 CH341A 模式下不可用。
+连接 CH341A 前需要让浏览器能够访问该 USB 设备（Windows 通常需要 WinUSB/libusb
+驱动；Linux 下需解除系统 ch341 驱动占用）。
+
+SPI 时钟固定为自动 `div=2 (12 MHz) / Mode 0`；NOR 4 字节地址、NAND OOB 大小与
+Fast Read Cache 也由芯片预设自动推导，无需手动配置。
 
 ## 部署到 Cloudflare Pages
 

@@ -8,6 +8,15 @@ Object.assign(ProgrammerApp.prototype, {
     if (first) this.selectChipPreset(first);
   },
 
+  getStorageOptions() {
+    // 存储器参数全部由当前芯片预设自动推导，避免手动配置。
+    return {
+      use4ByteAddress: !!this.currentChip.addr4B || this.currentChip.size > 16 * 1024 * 1024,
+      oobSize: this.currentChip.oob || 64,
+      fastCache: 1
+    };
+  },
+
   selectChipPreset(chip, logChange = true) {
     this.currentChip = { ...chip };
 
@@ -29,14 +38,10 @@ Object.assign(ProgrammerApp.prototype, {
 
     const rowErase = document.getElementById('rowEraseSize');
     const panelI2c = document.getElementById('panelI2cConfig');
-    const panelSpi = document.getElementById('panelSpiConfig');
-    const nandExtra = document.getElementById('nandExtraSettings');
-    const norExtra = document.getElementById('norExtraSettings');
 
     if (chip.type === 'I2C') {
       rowErase.classList.add('hidden');
       panelI2c.classList.remove('hidden');
-      panelSpi.classList.add('hidden');
       document.getElementById('i2cAddrBytes').value = String(chip.addrBytes || 1);
       document.getElementById('i2cBlkBits').value = String(chip.blkBits || 0);
       document.getElementById('svgChipLabel').textContent = '24Cxx';
@@ -44,24 +49,23 @@ Object.assign(ProgrammerApp.prototype, {
       rowErase.classList.remove('hidden');
       document.getElementById('inpEraseSize').value = chip.erase || 4096;
       panelI2c.classList.add('hidden');
-      panelSpi.classList.remove('hidden');
-      nandExtra.classList.add('hidden');
-      norExtra.classList.remove('hidden');
-      document.getElementById('chkNor4ByteAddr').checked = !!chip.addr4B || chip.size > 16777216;
       document.getElementById('svgChipLabel').textContent = '25Qxx';
     } else if (chip.type === 'SPI_NAND') {
       rowErase.classList.remove('hidden');
       document.getElementById('inpEraseSize').value = chip.erase || 131072;
-      document.getElementById('inpNandOob').value = chip.oob || 64;
       panelI2c.classList.add('hidden');
-      panelSpi.classList.remove('hidden');
-      nandExtra.classList.remove('hidden');
-      norExtra.classList.add('hidden');
+      document.getElementById('oobBadge').textContent = `${chip.oob || 64}B/页`;
       document.getElementById('svgChipLabel').textContent = '35M/25N';
     }
 
     this.renderSocketPinout(chip.type);
+    const zifChip = document.getElementById('zifChipGroup');
+    if (zifChip) {
+      // 24Cxx 保持在右侧 8 脚位；25 系列（NOR/NAND）放到最左侧 8 脚位。
+      zifChip.setAttribute('transform', chip.type === 'I2C' ? 'translate(0 0)' : 'translate(-68 0)');
+    }
     this.allocateBuffersForChip();
+    this.refreshConditionalTabs();
 
     if (logChange) {
       this.log('--------------------------------------------------------------------------------');
@@ -78,13 +82,6 @@ Object.assign(ProgrammerApp.prototype, {
     this.allocateBuffersForChip();
   },
 
-  onNandOobChange() {
-    const oob = parseInt(document.getElementById('inpNandOob').value, 10) || 64;
-    this.currentChip.oob = oob;
-    document.getElementById('oobBadge').textContent = `${oob}B/页`;
-    this.allocateBuffersForChip();
-  },
-
   allocateBuffersForChip() {
     // Support up to 128 MB virtualized buffer
     const mainSize = Math.min(this.currentChip.size, 128 * 1024 * 1024);
@@ -97,7 +94,7 @@ Object.assign(ProgrammerApp.prototype, {
     document.getElementById('lblMainBufSize').textContent = this.formatByteSize(mainSize);
 
     // Allocate OOB buffer for NAND
-    const oobPerPage = parseInt(document.getElementById('inpNandOob')?.value, 10) || 64;
+    const oobPerPage = this.currentChip.oob || 64;
     const pageCount = Math.min(65536, Math.ceil(mainSize / (this.currentChip.page || 2048)));
     this.oobBuffer = new Uint8Array(pageCount * oobPerPage);
     this.oobBuffer.fill(0xFF);

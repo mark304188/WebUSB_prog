@@ -1,39 +1,78 @@
 import { ProgrammerApp } from './core.js';
 import { CH552_CONST } from '../constants.js';
+import { CH552HighSpeedDriver } from '../driver.js';
+import { CH341Driver } from '../ch341-driver.js';
 
 // Device mode selection, WebUSB connect/disconnect and EP0 diagnostics.
+const MODE_META = {
+  ch552: { label: 'CH552', dot: 'bg-blue-500', option: 'modeOptionCh552' },
+  ch341: { label: 'CH341A', dot: 'bg-cyan-500', option: 'modeOptionCh341' },
+  serprog: { label: 'serprog (预留)', dot: 'bg-violet-500', option: 'modeOptionSerprog' },
+  mock: { label: '硬件仿真器', dot: 'bg-amber-500', option: 'modeOptionMock' }
+};
+
+const MODE_OPTION_ACTIVE = 'w-full text-left px-2.5 py-1.5 flex items-center justify-between bg-blue-50 text-blue-700 font-semibold';
+const MODE_OPTION_INACTIVE = 'w-full text-left px-2.5 py-1.5 flex items-center justify-between text-slate-700 hover:bg-slate-50';
+// serprog is still reserved. CH341A SPI is implemented in ../ch341-driver.js.
+const RESERVED_MODES = new Set(['serprog']);
+
 Object.assign(ProgrammerApp.prototype, {
   setDriverMode(mode) {
+    const meta = MODE_META[mode];
+    if (!meta) return;
     if (this.connected) this.toggleConnect();
     this.driverMode = mode;
-    const realBtn = document.getElementById('modeRealBtn');
-    const simBtn = document.getElementById('modeSimBtn');
-    if (mode === 'webusb') {
-      realBtn.className = 'px-2.5 py-1 rounded transition font-medium flex items-center gap-1.5 bg-blue-600 text-white';
-      simBtn.className = 'px-2.5 py-1 rounded transition font-medium flex items-center gap-1.5 text-slate-300 hover:text-white';
-      this.log('已切换至【真实 WebUSB 硬件模式】(VID:0x1A86, PID:0x5507)');
-    } else {
-      simBtn.className = 'px-2.5 py-1 rounded transition font-medium flex items-center gap-1.5 bg-amber-600 text-white';
-      realBtn.className = 'px-2.5 py-1 rounded transition font-medium flex items-center gap-1.5 text-slate-300 hover:text-white';
+
+    const label = document.getElementById('modeLabel');
+    const dot = document.getElementById('modeDot');
+    if (label) label.textContent = meta.label;
+    if (dot) dot.className = `w-2 h-2 rounded-full ${meta.dot}`;
+
+    Object.entries(MODE_META).forEach(([key, info]) => {
+      const el = document.getElementById(info.option);
+      if (el) el.className = key === mode ? MODE_OPTION_ACTIVE : MODE_OPTION_INACTIVE;
+    });
+    document.getElementById('modeMenu')?.classList.add('hidden');
+
+    if (mode === 'ch552') {
+      this.log('已切换至【CH552 WebUSB 硬件模式】(VID:0x1A86, PID:0x5507)');
+    } else if (mode === 'ch341') {
+      this.log('已切换至【CH341A SPI 硬件模式】(VID:0x1A86, PID:0x5512)');
+    } else if (mode === 'mock') {
       this.log('已切换至【满速硬件仿真器模式】，精确模拟 660 KiB/s 读与 295~493 KiB/s 写吞吐。');
+    } else {
+      this.log(`已切换至【${mode} 模式】(预留接口，驱动尚未接入)。`);
     }
+  },
+
+  createDriver() {
+    const sniffer = (dir, ep, bytes, note) => this.appendSnifferPacket(dir, ep, bytes, note);
+    if (this.driverMode === 'ch341') return new CH341Driver(sniffer);
+    return new CH552HighSpeedDriver(sniffer);
   },
 
   async ensureConnected() {
     if (this.connected) return true;
+    if (RESERVED_MODES.has(this.driverMode)) {
+      this.log(`${this.driverMode} 模式为预留接口，驱动尚未接入。请选择 CH552 或硬件仿真器。`);
+      return false;
+    }
     if (this.driverMode === 'mock') {
       await this.toggleConnect();
       return this.connected;
     }
-    try {
-      await this.toggleConnect();
-      return this.connected;
-    } catch (err) {
-      this.log(`未检测到实体 WebUSB 设备 (${err.message})，已自动切换至【满速硬件仿真器】以便您测试！`);
-      this.setDriverMode('mock');
+    if (this.driverMode === 'ch341') {
       await this.toggleConnect();
       return this.connected;
     }
+
+    await this.toggleConnect();
+    if (this.connected) return true;
+
+    this.log('未检测到 CH552 WebUSB 设备，已自动切换至【满速硬件仿真器】以便您测试！');
+    this.setDriverMode('mock');
+    await this.toggleConnect();
+    return this.connected;
   },
 
   async toggleConnect() {
@@ -45,11 +84,20 @@ Object.assign(ProgrammerApp.prototype, {
       return;
     }
 
+    if (RESERVED_MODES.has(this.driverMode)) {
+      this.log(`${this.driverMode} 驱动尚未接入，无法连接。请选择 CH552 或硬件仿真器。`);
+      return;
+    }
+
+    this.driver = this.createDriver();
+
     try {
-      if (this.driverMode === 'webusb') {
+      if (this.driverMode === 'ch552' || this.driverMode === 'ch341') {
         await this.driver.connectWebUSB();
-      } else {
+      } else if (this.driverMode === 'mock') {
         await this.driver.connectMock();
+      } else {
+        return;
       }
       this.connected = true;
 
@@ -60,12 +108,15 @@ Object.assign(ProgrammerApp.prototype, {
       try { ep0 = await this.driver.queryEp0Status(); } catch (e) {}
 
       this.updateConnectionUI(info, caps, ep0);
-      this.log(`连接成功 [${this.driver.isMock ? 'SIM' : 'WebUSB'}]: 协议=v${protoVer}, 固件=v${info.fwVersion}, UID=${ep0 ? ep0.uid : 'N/A'}, CAPS=0x${caps.caps.toString(16).padStart(4, '0')}`);
+      const linkName = this.driver.isMock ? 'SIM' : (this.driverMode === 'ch341' ? 'CH341A' : 'WebUSB');
+      this.log(`连接成功 [${linkName}]: 协议=v${protoVer}, 固件=v${info.fwVersion}, UID=${ep0 ? ep0.uid : 'N/A'}, CAPS=0x${caps.caps.toString(16).padStart(4, '0')}`);
     } catch (err) {
       this.connected = false;
       this.updateConnectionUI();
       this.log(`连接错误: ${err.message}`);
-      throw err;
+      if (this.driverMode === 'ch341') {
+        this.log('CH341A 提示：请确认已安装 WinUSB/libusb 驱动，并解除系统 ch341 驱动对设备的占用。');
+      }
     }
   },
 
@@ -77,9 +128,10 @@ Object.assign(ProgrammerApp.prototype, {
     const capsTxt = document.getElementById('capsSummaryText');
 
     if (this.connected && info) {
-      dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
-      txt.textContent = `${this.driver.isMock ? 'SIM' : 'USB'} FW:v${info.fwVersion} UID:${ep0 ? ep0.uid : '--'}`;
-      btn.className = 'bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold px-3 py-1.5 rounded shadow flex items-center gap-1.5 transition';
+      dot.className = 'w-2 h-2 shrink-0 rounded-full bg-emerald-400 animate-pulse';
+      const linkName = this.driver.isMock ? 'SIM' : (this.driverMode === 'ch341' ? 'CH341A' : 'USB');
+      txt.textContent = `${linkName} FW:v${info.fwVersion} UID:${ep0 ? ep0.uid : '--'}`;
+      btn.className = 'w-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold px-3 py-1.5 rounded shadow flex items-center justify-center gap-1.5 transition';
       lbl.textContent = '断开连接';
 
       const c = caps ? caps.caps : 0;
@@ -91,15 +143,19 @@ Object.assign(ProgrammerApp.prototype, {
       if (c & CH552_CONST.CAP_I2C) capList.push('I2C_24C(0x50..53)');
       capsTxt.textContent = `CAPS(0x${c.toString(16)}): ${capList.join(' | ')}`;
     } else {
-      dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+      dot.className = 'w-2 h-2 shrink-0 rounded-full bg-rose-500';
       txt.textContent = '未连接设备';
-      btn.className = 'bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-1.5 rounded shadow flex items-center gap-1.5 transition';
+      btn.className = 'w-full bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-1.5 rounded shadow flex items-center justify-center gap-1.5 transition';
       lbl.textContent = '连接设备';
       capsTxt.textContent = 'CAPS: 未连接';
     }
   },
 
   async queryEp0Diag() {
+    if (this.driverMode === 'ch341') {
+      this.log('CH341A 模式不支持 EP0 厂商诊断 (bRequest=0x42)。');
+      return;
+    }
     if (!(await this.ensureConnected())) return;
     try {
       const d = await this.driver.queryEp0Status();

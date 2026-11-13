@@ -5,7 +5,7 @@ import { CH552HighSpeedDriver } from '../driver.js';
 // under ./ (connection, chip, hex-editor, files, operations, status, ui).
 export class ProgrammerApp {
   constructor() {
-    this.driverMode = 'webusb';
+    this.driverMode = 'ch552';
     this.connected = false;
     this.busy = false;
     this.abortRequested = false;
@@ -18,6 +18,7 @@ export class ProgrammerApp {
     this.oobBuffer.fill(0xFF);
 
     this.activeViewTab = 'hex'; // 'hex' | 'oob' | 'sniffer' | 'ep0'
+    this.showUsbDebug = false;  // USB 抓包 / EP0 诊断默认隐藏
     this.modifiedSet = new Set();
     this.mismatchSet = new Set();
 
@@ -121,6 +122,7 @@ export class ProgrammerApp {
     this.log('已启用优化: [1] 取消64B JS切片 [2] 64KB~256KB OS级大块突发 [3] Promise.all 多URB预挂起流水线 [4] 零GC命令头抓包');
     this.log('--------------------------------------------------------------------------------');
     this.log(`当前选择:  ${this.currentChip.name} (${this.formatBits(this.currentChip.size)}, ${this.currentChip.size.toLocaleString()} bytes)`);
+    this.log('USB 调试选项默认隐藏，可在左侧「设备连接」面板中开启。');
     this.log('--------------------------------------------------------------------------------');
   }
 
@@ -147,6 +149,7 @@ export class ProgrammerApp {
   }
 
   appendSnifferPacket(dir, ep, bytes, note) {
+    if (!this.showUsbDebug) return;
     this.packetCount++;
     document.getElementById('packetCountBadge').textContent = this.packetCount;
     const list = document.getElementById('snifferList');
@@ -186,7 +189,7 @@ export class ProgrammerApp {
 
   getPipelineConfig() {
     const chunkBytes = parseInt(document.getElementById('selChunkSize').value, 10) || 262144;
-    const urbDepth = parseInt(document.getElementById('selUrbDepth').value, 10) || 4;
+    const urbDepth = parseInt(document.getElementById('selUrbDepth').value, 10) || 8;
     return { chunkBytes, urbDepth };
   }
 

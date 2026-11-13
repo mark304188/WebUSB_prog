@@ -4,6 +4,8 @@ import { CHIP_DATABASE } from '../chips.js';
 // Workspace tabs, dropdowns and chip selection modal.
 Object.assign(ProgrammerApp.prototype, {
   switchWorkspaceTab(tab) {
+    if (tab === 'oob' && this.currentChip.type !== 'SPI_NAND') tab = 'hex';
+    if ((tab === 'sniffer' || tab === 'ep0') && !this.showUsbDebug) tab = 'hex';
     this.activeViewTab = tab;
     const hexView = document.getElementById('viewHexEditor');
     const snifferView = document.getElementById('viewPacketSniffer');
@@ -41,6 +43,33 @@ Object.assign(ProgrammerApp.prototype, {
     } else if (tab === 'ep0') {
       ep0View.classList.remove('hidden');
     }
+
+    this.refreshConditionalTabs();
+  },
+
+  refreshConditionalTabs() {
+    const isNand = this.currentChip?.type === 'SPI_NAND';
+    const showDebug = !!this.showUsbDebug;
+
+    // NAND OOB 只在 NAND 芯片下显示
+    document.getElementById('tabOobMem')?.classList.toggle('hidden', !isNand);
+
+    // USB 调试：调试面板、抓包标签和 EP0 标签一起显示/隐藏
+    document.getElementById('usbDebugPanel')?.classList.toggle('hidden', !showDebug);
+    document.getElementById('tabSniffer')?.classList.toggle('hidden', !showDebug);
+    document.getElementById('tabEp0')?.classList.toggle('hidden', !showDebug);
+
+    const activeIsHidden =
+      (!isNand && this.activeViewTab === 'oob') ||
+      (!showDebug && (this.activeViewTab === 'sniffer' || this.activeViewTab === 'ep0'));
+
+    if (activeIsHidden) this.switchWorkspaceTab('hex');
+  },
+
+  toggleUsbDebug() {
+    this.showUsbDebug = !!document.getElementById('chkShowUsbDebug')?.checked;
+    this.refreshConditionalTabs();
+    this.log(`USB 调试选项已${this.showUsbDebug ? '显示' : '隐藏'}。`);
   },
 
   toggleDropdown(id) {
@@ -53,6 +82,7 @@ Object.assign(ProgrammerApp.prototype, {
   closeDropdowns() {
     document.getElementById('writeMenu').classList.add('hidden');
     document.getElementById('lockMenu').classList.add('hidden');
+    document.getElementById('modeMenu')?.classList.add('hidden');
   },
 
   openChipSearchModal() {

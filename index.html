@@ -14,53 +14,6 @@
   <!-- Hidden File Input -->
   <input type="file" id="fileInput" class="hidden" accept=".bin,.rom,.hex,.img,*/*" />
 
-  <!-- Top Application Title & High-Speed Pipeline Header -->
-  <header class="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white px-3 py-1.5 flex items-center justify-between shadow-sm shrink-0 border-b border-slate-700">
-    <div class="flex items-center gap-2.5">
-      <div class="w-6 h-6 rounded bg-emerald-500 flex items-center justify-center font-bold text-xs shadow-inner mono text-slate-950">
-        CSP
-      </div>
-      <div class="flex items-baseline gap-2">
-        <h1 class="font-semibold text-sm tracking-tight">CH552 WebUSB 烧录器上位机</h1>
-        <span class="text-[11px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.2 rounded mono">
-          URB 流水线满速引擎 (660+ KiB/s)
-        </span>
-      </div>
-    </div>
-
-    <!-- Hardware / Simulation Connection Controls -->
-    <div class="flex items-center gap-2">
-      <!-- Mode Selector -->
-      <div class="flex items-center bg-slate-950/90 p-0.5 rounded border border-slate-700 text-xs">
-        <button id="modeRealBtn" onclick="app.setDriverMode('webusb')" class="px-2.5 py-1 rounded transition font-medium flex items-center gap-1.5 bg-blue-600 text-white">
-          <span class="w-2 h-2 rounded-full bg-blue-200"></span>
-          真实 WebUSB 硬件
-        </button>
-        <button id="modeSimBtn" onclick="app.setDriverMode('mock')" class="px-2.5 py-1 rounded transition font-medium flex items-center gap-1.5 text-slate-300 hover:text-white">
-          <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-          满速硬件仿真器 (含带宽模型)
-        </button>
-      </div>
-
-      <!-- Connection Status Badge -->
-      <div id="connBadge" class="flex items-center gap-1.5 bg-slate-950 border border-slate-700 px-2.5 py-1 rounded text-xs mono">
-        <span id="connDot" class="w-2 h-2 rounded-full bg-rose-500"></span>
-        <span id="connText" class="text-slate-300">未连接设备</span>
-      </div>
-
-      <!-- Connect / Disconnect Button -->
-      <button id="connectBtn" onclick="app.toggleConnect()" class="bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-xs font-semibold px-3 py-1.5 rounded shadow flex items-center gap-1.5 transition">
-        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-        <span id="connectBtnLabel">连接设备</span>
-      </button>
-
-      <!-- EP0 Status Diagnostic Button -->
-      <button onclick="app.switchWorkspaceTab('ep0'); app.queryEp0Diag();" title="读取 EP0 厂商状态与 40 位芯片唯一 UID (bRequest=0x42)" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs px-2.5 py-1.5 rounded transition flex items-center gap-1">
-        <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg>
-        <span>EP0 诊断</span>
-      </button>
-    </div>
-  </header>
 
   <!-- Classic AsProgrammer Icon Toolbar + High-Speed Pipeline Tuning Bar -->
   <div class="bg-gradient-to-b from-[#f8fafc] to-[#e2e8f0] border-b border-slate-300 px-2 py-1 flex items-center gap-1 flex-wrap shrink-0 shadow-2xs">
@@ -253,47 +206,116 @@
       <span class="text-[11px] font-medium text-rose-700 mt-0.5">停止</span>
     </button>
 
-    <!-- Right-Side High-Speed WebUSB Pipeline Tuning Bar -->
-    <div class="ml-auto flex items-center gap-2 bg-slate-200/80 border border-slate-300 rounded-md px-2.5 py-1 text-xs">
-      <div class="flex items-center gap-1" title="单次流式/加速指令下发的数据块粒度，彻底消除 64B JS 切片循环">
-        <span class="text-[11px] font-semibold text-slate-600">指令块粒度:</span>
-        <select id="selChunkSize" class="bg-white border border-slate-300 rounded px-1.5 py-0.5 mono text-[11px] font-semibold text-blue-700">
-          <option value="65536">64 KiB (标准高速)</option>
-          <option value="131072">128 KiB (大块突发)</option>
-          <option value="262144" selected>256 KiB (满速推荐)</option>
-        </select>
-      </div>
-
-      <div class="h-4 w-[1px] bg-slate-300"></div>
-
-      <div class="flex items-center gap-1" title="使用 Promise.all 同时向 OS 内核提交多个 64KiB transferIn 请求，消除 URB 切换空窗">
-        <span class="text-[11px] font-semibold text-slate-600">URB 并发队列:</span>
-        <select id="selUrbDepth" class="bg-white border border-slate-300 rounded px-1.5 py-0.5 mono text-[11px] font-semibold text-emerald-700">
-          <option value="4" selected>4x 并发预挂起 (满速)</option>
-          <option value="8">8x 深度流水线</option>
-          <option value="2">2x 双缓冲队列</option>
-          <option value="1">1x 串行模式</option>
-        </select>
-      </div>
-
-      <div class="h-4 w-[1px] bg-slate-300 hidden xl:block"></div>
-
-      <div class="hidden xl:flex items-center gap-1" title="高速读写时仅记录命令帧摘要，避免百萬级 DOM/Hex 格式化引发浏览器 GC 卡顿">
-        <span class="text-[11px] text-slate-600">抓包策略:</span>
-        <select id="selSnifferMode" class="bg-white border border-slate-300 rounded px-1.5 py-0.5 text-[11px] text-slate-700">
-          <option value="cmd_only" selected>仅命令头 (零GC阻塞)</option>
-          <option value="all">完整帧抓包 (调试用)</option>
-          <option value="off">关闭抓包</option>
-        </select>
-      </div>
-    </div>
   </div>
 
   <!-- Main Workspace Split: Left Chip Panel + Right Editor/Log Area -->
   <div class="flex-1 flex overflow-hidden p-1.5 gap-2">
 
     <!-- LEFT PANEL: Chip Info, Protocol Config & ZIF Socket Visualizer -->
-    <aside class="w-72 shrink-0 flex flex-col gap-2 overflow-y-auto pr-0.5">
+    <aside class="w-72 shrink-0 flex flex-col gap-2 overflow-y-auto pt-2 pr-0.5">
+
+      <!-- Device Connection GroupBox -->
+      <div class="group-box p-2.5 shadow-2xs">
+        <span class="group-box-title">设备连接</span>
+        <div class="space-y-2 text-xs">
+          <!-- Programmer / Driver Mode Selector (collapsible) -->
+          <div class="relative">
+            <button id="modeSelectBtn" type="button" onclick="app.toggleDropdown('modeMenu')" title="选择编程器 / 驱动模式" class="w-full bg-white border border-slate-300 rounded px-2 py-1.5 text-xs flex items-center justify-between hover:border-slate-400 transition">
+              <span class="flex items-center gap-1.5 font-semibold text-slate-700">
+                <span id="modeDot" class="w-2 h-2 rounded-full bg-blue-500"></span>
+                <span id="modeLabel">CH552</span>
+              </span>
+              <span class="text-slate-400 text-[10px]">▼</span>
+            </button>
+            <div id="modeMenu" class="hidden mt-1 bg-white border border-slate-300 rounded-md shadow-lg py-1 text-xs">
+              <button id="modeOptionCh552" onclick="app.setDriverMode('ch552')" class="w-full text-left px-2.5 py-1.5 flex items-center justify-between bg-blue-50 text-blue-700 font-semibold">
+                <span class="flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-blue-500"></span>
+                  CH552
+                </span>
+                <span class="text-[10px] text-slate-400">WebUSB</span>
+              </button>
+              <button id="modeOptionCh341" onclick="app.setDriverMode('ch341')" title="CH341A SPI 模式" class="w-full text-left px-2.5 py-1.5 flex items-center justify-between text-slate-700 hover:bg-slate-50">
+                <span class="flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-cyan-500"></span>
+                  CH341A
+                </span>
+                <span class="text-[10px] text-cyan-600">SPI</span>
+              </button>
+              <button id="modeOptionSerprog" onclick="app.setDriverMode('serprog')" title="预留接口，驱动尚未接入" class="w-full text-left px-2.5 py-1.5 flex items-center justify-between text-slate-700 hover:bg-slate-50">
+                <span class="flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-violet-500"></span>
+                  serprog
+                </span>
+                <span class="text-[10px] text-amber-600">预留</span>
+              </button>
+              <div class="border-t border-slate-200 my-1"></div>
+              <button id="modeOptionMock" onclick="app.setDriverMode('mock')" class="w-full text-left px-2.5 py-1.5 flex items-center justify-between text-slate-700 hover:bg-slate-50">
+                <span class="flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                  硬件仿真器
+                </span>
+                <span class="text-[10px] text-slate-400">SIM</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Connection Status Badge -->
+          <div id="connBadge" class="flex items-center gap-1.5 bg-white border border-slate-300 px-2 py-1 rounded text-[11px] mono">
+            <span id="connDot" class="w-2 h-2 shrink-0 rounded-full bg-rose-500"></span>
+            <span id="connText" class="text-slate-600 truncate">未连接设备</span>
+          </div>
+
+          <!-- Connect / Disconnect Button -->
+          <button id="connectBtn" onclick="app.toggleConnect()" class="w-full bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-xs font-semibold px-3 py-1.5 rounded shadow flex items-center justify-center gap-1.5 transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            <span id="connectBtnLabel">连接设备</span>
+          </button>
+
+          <!-- USB Debug Visibility -->
+          <label class="flex items-center justify-between gap-2 cursor-pointer pt-1.5 border-t border-slate-200">
+            <span class="text-slate-600 font-medium">显示 USB 调试选项</span>
+            <input type="checkbox" id="chkShowUsbDebug" onchange="app.toggleUsbDebug()" class="rounded text-blue-600" />
+          </label>
+
+        </div>
+      </div>
+
+      <!-- USB Debug Options (shown by the connection panel toggle) -->
+      <div id="usbDebugPanel" class="hidden group-box p-2.5 shadow-2xs">
+        <span class="group-box-title">USB 调试选项</span>
+        <div class="space-y-2 text-xs">
+          <div>
+            <label class="text-[11px] text-slate-500 block">指令块粒度</label>
+            <select id="selChunkSize" class="w-full bg-white border border-slate-300 rounded px-1.5 py-1 mono text-[11px] font-semibold text-blue-700">
+              <option value="65536">64 KiB (标准高速)</option>
+              <option value="131072">128 KiB (大块突发)</option>
+              <option value="262144" selected>256 KiB (默认最快)</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[11px] text-slate-500 block">URB 并发队列</label>
+            <select id="selUrbDepth" class="w-full bg-white border border-slate-300 rounded px-1.5 py-1 mono text-[11px] font-semibold text-emerald-700">
+              <option value="8" selected>8x 深度流水线 (默认最快)</option>
+              <option value="4">4x 并发预挂起</option>
+              <option value="2">2x 双缓冲队列</option>
+              <option value="1">1x 串行模式</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-[11px] text-slate-500 block">抓包策略</label>
+            <select id="selSnifferMode" class="w-full bg-white border border-slate-300 rounded px-1.5 py-1 text-[11px] text-slate-700">
+              <option value="cmd_only" selected>仅命令头 (零GC阻塞)</option>
+              <option value="all">完整帧抓包 (调试用)</option>
+              <option value="off">关闭抓包</option>
+            </select>
+          </div>
+          <button id="btnEp0Diag" onclick="app.switchWorkspaceTab('ep0'); app.queryEp0Diag();" title="读取 EP0 厂商状态与 40 位芯片唯一 UID (bRequest=0x42)" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-xs px-2.5 py-1.5 rounded transition flex items-center justify-center gap-1">
+            <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg>
+            <span>EP0 诊断</span>
+          </button>
+        </div>
+      </div>
 
       <!-- Chip Information GroupBox -->
       <div class="group-box p-2.5 shadow-2xs">
@@ -425,68 +447,6 @@
         </div>
       </div>
 
-      <!-- SPI Configuration Box (Shown for SPI NOR & SPI NAND) -->
-      <div id="panelSpiConfig" class="group-box p-2.5 shadow-2xs">
-        <span class="group-box-title">SPI 硬件配置 (CMD_SET_SPI_CFG)</span>
-        <div class="space-y-2 text-xs">
-          <div class="grid grid-cols-2 gap-2">
-            <div>
-              <label class="text-[11px] text-slate-500 block">SCK 时钟分频</label>
-              <select id="spiDivSelect" onchange="app.applySpiConfig()" class="w-full bg-white border border-slate-300 rounded px-1.5 py-1 mono text-xs font-semibold text-emerald-700">
-                <option value="2" selected>div=2 (12 MHz 满速)</option>
-                <option value="4">div=4 (6 MHz 默认)</option>
-                <option value="8">div=8 (3 MHz)</option>
-                <option value="16">div=16 (1.5 MHz)</option>
-                <option value="32">div=32 (750 kHz)</option>
-              </select>
-            </div>
-            <div>
-              <label class="text-[11px] text-slate-500 block">SPI 采样模式</label>
-              <select id="spiModeSelect" onchange="app.applySpiConfig()" class="w-full bg-white border border-slate-300 rounded px-1.5 py-1 mono text-xs">
-                <option value="0" selected>Mode 0 (CPOL=0)</option>
-                <option value="1">Mode 3 (CPOL=1)</option>
-              </select>
-            </div>
-          </div>
-
-          <!-- NOR 4-Byte Address Option -->
-          <div id="norExtraSettings" class="pt-1 border-t border-slate-200 flex items-center justify-between">
-            <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-slate-600" title="容量 > 16MB (如 W25Q256) 时使用 B7h/13h/12h/DCh 32位地址指令">
-              <input type="checkbox" id="chkNor4ByteAddr" class="rounded text-blue-600" />
-              <span>32位 4字节地址模式 (&gt;16MB)</span>
-            </label>
-            <span class="text-[10px] mono text-slate-400">0x23/0x24</span>
-          </div>
-
-          <!-- NAND Specific Settings -->
-          <div id="nandExtraSettings" class="hidden pt-2 border-t border-slate-200 space-y-1.5">
-            <div class="font-semibold text-[11px] text-amber-700 flex items-center justify-between">
-              <span>SPI NAND 硬件加速 (0x25~0x27)</span>
-              <span class="mono text-[10px]">64页/批</span>
-            </div>
-            <div class="flex items-center justify-between">
-              <span class="text-slate-600">OOB 备用区大小:</span>
-              <div class="flex items-center gap-1">
-                <input id="inpNandOob" type="number" value="64" onchange="app.onNandOobChange()" class="w-16 bg-white border border-slate-300 rounded px-1.5 py-0.5 text-right mono text-xs" />
-                <span>字节</span>
-              </div>
-            </div>
-            <label class="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" id="chkNandFastCache" checked class="rounded text-blue-600" />
-              <span>0Bh Fast Read Cache (带 1 Dummy)</span>
-            </label>
-            <div class="grid grid-cols-2 gap-1.5 pt-1">
-              <button onclick="app.unlockChipProtection()" class="bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded py-1 text-[11px] text-amber-900 font-medium">
-                解锁 A0h=0x00
-              </button>
-              <button onclick="app.toggleNandInternalEcc(true)" class="bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded py-1 text-[11px] text-emerald-900 font-medium">
-                开启片上 ECC
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
       <!-- Classic TEXTOOL 8-Pin ZIF Socket Visual Component -->
       <div class="group-box p-2.5 shadow-2xs flex flex-col items-center">
         <span class="group-box-title">TEXTOOL 8-Pin 锁紧座引脚映射</span>
@@ -520,29 +480,32 @@
             <rect x="140" y="66" width="11" height="17"/>
           </g>
 
-          <!-- Gold Contacts on Active Right 4 Slots -->
+          <!-- Inserted chip + active contacts (moves to the left 8-pin block for 25-series) -->
+          <g id="zifChipGroup" transform="translate(0 0)">
+          <!-- Gold Contacts on Active 4 Slots -->
           <g fill="#facc15">
-            <rect x="94" y="37" width="7" height="9"/>
-            <rect x="110" y="37" width="7" height="9"/>
-            <rect x="126" y="37" width="7" height="9"/>
-            <rect x="142" y="37" width="7" height="9"/>
+            <rect x="94" y="33" width="7" height="9"/>
+            <rect x="110" y="33" width="7" height="9"/>
+            <rect x="126" y="33" width="7" height="9"/>
+            <rect x="142" y="33" width="7" height="9"/>
 
-            <rect x="94" y="66" width="7" height="9"/>
-            <rect x="110" y="66" width="7" height="9"/>
-            <rect x="126" y="66" width="7" height="9"/>
-            <rect x="142" y="66" width="7" height="9"/>
+            <rect x="94" y="70" width="7" height="9"/>
+            <rect x="110" y="70" width="7" height="9"/>
+            <rect x="126" y="70" width="7" height="9"/>
+            <rect x="142" y="70" width="7" height="9"/>
           </g>
 
           <!-- Inserted 8-Pin IC Body -->
-          <rect x="89" y="44" width="65" height="25" rx="2" fill="#18181b" stroke="#3f3f46" stroke-width="1"/>
-          <circle cx="144" cy="51" r="3.5" fill="#facc15"/>
-          <text x="121" y="60" text-anchor="middle" fill="#e4e4e7" font-size="8" font-family="monospace" id="svgChipLabel">25Qxx</text>
+          <rect x="89" y="36" width="65" height="40" rx="2" fill="#18181b" stroke="#3f3f46" stroke-width="1"/>
+          <circle cx="144" cy="45" r="3.5" fill="#facc15"/>
+          <text x="121" y="60" text-anchor="middle" fill="#e4e4e7" font-size="14" font-family="monospace" id="svgChipLabel">25Qxx</text>
 
           <!-- Pin Numbers (4..1 on top, 5..8 on bottom) -->
           <text x="97" y="26" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="bold">4</text>
           <text x="145" y="26" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="bold">1</text>
           <text x="97" y="94" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="bold">5</text>
           <text x="145" y="94" text-anchor="middle" fill="#0f172a" font-size="10" font-weight="bold">8</text>
+          </g>
 
           <!-- Vertical TEXTOOL Embossed Text -->
           <text x="169" y="56" text-anchor="middle" fill="#688a7c" font-size="9" font-weight="bold" transform="rotate(90, 169, 56)" letter-spacing="1">TEXTOOL</text>
@@ -569,15 +532,15 @@
             <button id="tabMainMem" onclick="app.switchWorkspaceTab('hex')" class="px-3 py-1.5 rounded-t border border-b-0 border-slate-300 bg-white text-blue-700 font-semibold -mb-px">
               主存储器 (<span id="lblMainBufSize">8 MB</span>)
             </button>
-            <button id="tabOobMem" onclick="app.switchWorkspaceTab('oob')" class="px-3 py-1.5 rounded-t border border-transparent text-slate-600 hover:text-slate-900 flex items-center gap-1">
+            <button id="tabOobMem" onclick="app.switchWorkspaceTab('oob')" class="hidden px-3 py-1.5 rounded-t border border-transparent text-slate-600 hover:text-slate-900 flex items-center gap-1">
               <span>NAND OOB 备用区</span>
               <span id="oobBadge" class="bg-amber-100 text-amber-800 px-1.5 rounded text-[10px] mono">64B/页</span>
             </button>
-            <button id="tabSniffer" onclick="app.switchWorkspaceTab('sniffer')" class="px-3 py-1.5 rounded-t border border-transparent text-slate-600 hover:text-slate-900 flex items-center gap-1.5">
+            <button id="tabSniffer" onclick="app.switchWorkspaceTab('sniffer')" class="hidden px-3 py-1.5 rounded-t border border-transparent text-slate-600 hover:text-slate-900 flex items-center gap-1.5">
               <span>USB 协议抓包与 URB 剖析</span>
               <span id="packetCountBadge" class="bg-slate-200 text-slate-700 px-1.5 py-0.2 rounded-full text-[10px] mono">0</span>
             </button>
-            <button id="tabEp0" onclick="app.switchWorkspaceTab('ep0')" class="px-3 py-1.5 rounded-t border border-transparent text-slate-600 hover:text-slate-900">
+            <button id="tabEp0" onclick="app.switchWorkspaceTab('ep0')" class="hidden px-3 py-1.5 rounded-t border border-transparent text-slate-600 hover:text-slate-900">
               EP0 固件诊断 (0x42)
             </button>
           </div>
