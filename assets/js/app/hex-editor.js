@@ -1,13 +1,20 @@
-import { ProgrammerApp } from './core.js?v=20261115p';
+import { ProgrammerApp } from './core.js?v=20261115r';
 
 // Virtual-scroll hex editor and checksum helpers.
 Object.assign(ProgrammerApp.prototype, {
   setupHexVirtualScroll() {
     const buf = this.activeBuffer;
     const totalRows = Math.ceil(buf.length / 16);
-    // Cap CSS height at 10,000,000px to respect browser DOM scroll limits
-    const maxCssHeight = Math.min(totalRows * this.rowHeight, 10000000);
-    document.getElementById('hexPhantomHeight').style.height = `${maxCssHeight}px`;
+    const logicalHeight = totalRows * this.rowHeight;
+    // Chrome caps a single element's height at ~33.5M px. Keep the phantom
+    // below that and compress the scroll mapping for larger buffers so every
+    // row stays reachable (a hard cap used to make the tail unreachable).
+    const maxCssHeight = 30000000;
+    this.hexPhantomHeight = Math.min(logicalHeight, maxCssHeight);
+    this.hexScrollScale = logicalHeight > this.hexPhantomHeight
+      ? logicalHeight / this.hexPhantomHeight
+      : 1;
+    document.getElementById('hexPhantomHeight').style.height = `${this.hexPhantomHeight}px`;
     this.renderVisibleHexRows();
   },
 
@@ -22,16 +29,32 @@ Object.assign(ProgrammerApp.prototype, {
 
     const buf = this.activeBuffer;
     const totalRows = Math.ceil(buf.length / 16);
+    const header = document.getElementById('hexHeader');
+    const headerH = header?.offsetHeight || 0;
+    const phantomH = this.hexPhantomHeight || Math.min(totalRows * this.rowHeight, 30000000);
+    const scale = this.hexScrollScale || 1;
     const scrollTop = container.scrollTop;
     const viewHeight = container.clientHeight || 400;
 
-    const firstRow = Math.max(0, Math.floor(scrollTop / this.rowHeight) - 2);
-    const visibleRowCount = Math.ceil(viewHeight / this.rowHeight) + 5;
-    const lastRow = Math.min(totalRows, firstRow + visibleRowCount);
+    // Map the (possibly compressed) scrollbar position back to the row space.
+    const logicalTop = headerH + Math.max(0, scrollTop - headerH) * scale;
 
-    const header = document.getElementById('hexHeader');
-    visibleBox.style.top = `${header?.offsetHeight || 0}px`;
-    visibleBox.style.transform = `translateY(${firstRow * this.rowHeight}px)`;
+    const overscan = 3;
+    // In compressed mode one viewport covers `viewHeight * scale` logical px.
+    const rowsNeeded = Math.ceil((viewHeight * scale) / this.rowHeight) + overscan * 2;
+    let firstRow = Math.max(0, Math.floor(logicalTop / this.rowHeight) - overscan);
+    firstRow = Math.min(firstRow, Math.max(0, totalRows - rowsNeeded));
+    const lastRow = Math.min(totalRows, firstRow + rowsNeeded);
+
+    // Draw the window at its compressed position, clamped so the rendered
+    // block never extends past the phantom (otherwise the scroll height would
+    // creep on every re-render).
+    const blockHeight = (lastRow - firstRow) * this.rowHeight;
+    let cssTop = (firstRow * this.rowHeight) / scale;
+    cssTop = Math.max(0, Math.min(cssTop, Math.max(0, phantomH - blockHeight)));
+
+    visibleBox.style.top = `${headerH}px`;
+    visibleBox.style.transform = `translateY(${cssTop}px)`;
 
     const mismatchSet = this.activeViewTab === 'oob' ? this.oobMismatchSet : this.mismatchSet;
     let html = '';
@@ -98,7 +121,9 @@ Object.assign(ProgrammerApp.prototype, {
     }
     this.selectedOffset = addr;
     const row = Math.floor(addr / 16);
-    document.getElementById('hexScrollContainer').scrollTop = Math.max(0, row * this.rowHeight - 63);
+    const scale = this.hexScrollScale || 1;
+    document.getElementById('hexScrollContainer').scrollTop =
+      Math.max(0, (row * this.rowHeight) / scale - 63);
     this.renderVisibleHexRows();
     this.updateCursorStats(false);
   },

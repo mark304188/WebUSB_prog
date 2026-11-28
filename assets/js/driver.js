@@ -1,5 +1,5 @@
-import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261115p';
-import { HighSpeedMockCH552Device } from './mock-device.js?v=20261115p';
+import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261115r';
+import { HighSpeedMockCH552Device } from './mock-device.js?v=20261115r';
 
 // High-speed pipelined CH552 WebUSB driver.
 export class CH552HighSpeedDriver {
