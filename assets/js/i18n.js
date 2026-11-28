@@ -158,8 +158,8 @@ const EN = {
     "Compute full-chip CRC32, SHA-1 and non-0xFF usage",
   "读取 EP0 厂商状态与 40 位芯片唯一 UID (bRequest=0x42)":
     "Read EP0 vendor status and 40-bit chip UID (bRequest=0x42)",
-  "读取 JEDEC ID (9Fh) 或扫描 I2C 总线地址 (0x50~0x57)":
-    "Read JEDEC ID (9Fh) or scan I2C addresses (0x50–0x57)",
+  "读取 JEDEC ID (9Fh)": "Read JEDEC ID (9Fh)",
+  "0x50 (A2=A1=A0=0，固定)": "0x50 (A2=A1=A0=0, fixed)",
   "输入型号或 JEDEC ID 筛选，如 24C04, W25Q64, W25Q256, DS35M1GA, W25N01GV...":
     "Filter by part number or JEDEC ID, e.g. 24C04, W25Q64, W25Q256, DS35M1GA, W25N01GV...",
   "选择编程器 / 驱动模式": "Select programmer / driver mode",

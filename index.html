@@ -142,7 +142,7 @@
     </button>
 
     <!-- Read ID / Probe -->
-    <button id="btnDetect" onclick="app.detectChip()" class="tb-btn" title="读取 JEDEC ID (9Fh) 或扫描 I2C 总线地址 (0x50~0x57)">
+    <button id="btnDetect" onclick="app.detectChip()" class="tb-btn" title="读取 JEDEC ID (9Fh)">
       <div class="relative">
         <svg class="w-6 h-6 text-slate-700" viewBox="0 0 24 24" fill="#475569" stroke="#1e293b" stroke-width="1.5">
           <rect x="6" y="6" width="12" height="12" rx="1"/>
@@ -426,25 +426,7 @@
         <div class="space-y-2 text-xs">
           <div class="flex items-center justify-between">
             <span class="text-slate-600">器件地址 (dev7):</span>
-            <select id="i2cDevAddr" onchange="app.syncI2cAddrPins()" class="bg-white border border-slate-300 rounded px-1.5 py-0.5 mono text-xs">
-              <option value="0x50">0x50 (A2=0 A1=0 A0=0)</option>
-              <option value="0x51">0x51 (A2=0 A1=0 A0=1)</option>
-              <option value="0x52">0x52 (A2=0 A1=1 A0=0)</option>
-              <option value="0x53">0x53 (A2=0 A1=1 A0=1)</option>
-              <option value="0x54">0x54 (A2=1 A1=0 A0=0)</option>
-              <option value="0x55">0x55 (A2=1 A1=0 A0=1)</option>
-              <option value="0x56">0x56 (A2=1 A1=1 A0=0)</option>
-              <option value="0x57">0x57 (A2=1 A1=1 A0=1)</option>
-            </select>
-          </div>
-
-          <div class="flex items-center justify-between">
-            <span class="text-slate-600">地址脚电平:</span>
-            <div class="flex items-center gap-2.5 mono">
-              <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="chkA2" onchange="app.updateI2cAddrFromPins()">A2</label>
-              <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="chkA1" onchange="app.updateI2cAddrFromPins()">A1</label>
-              <label class="flex items-center gap-1 cursor-pointer"><input type="checkbox" id="chkA0" onchange="app.updateI2cAddrFromPins()">A0</label>
-            </div>
+            <span class="mono text-slate-700">0x50 (A2=A1=A0=0，固定)</span>
           </div>
 
           <div class="grid grid-cols-2 gap-2">
@@ -465,10 +447,6 @@
               </select>
             </div>
           </div>
-
-          <button onclick="app.probeI2cBus()" class="w-full bg-gradient-to-b from-white to-slate-100 hover:to-slate-200 border border-slate-300 rounded py-1 text-xs font-medium text-slate-700 shadow-2xs">
-            I2C 总线地址扫描 (0x50~0x57)
-          </button>
         </div>
       </div>
 

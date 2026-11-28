@@ -40,33 +40,18 @@ Object.assign(ProgrammerApp.prototype, {
   },
 
   async syncI2cConfigToDevice() {
-    const dev7 = parseInt(document.getElementById('i2cDevAddr').value, 16) || 0x50;
+    // 24Cxx 的 A2/A1/A0 地址脚固定接地，器件地址恒为 0x50。
+    const dev7 = 0x50;
     const addrBytes = parseInt(document.getElementById('i2cAddrBytes').value, 10) || 1;
     const page = this.currentChip.page || 16;
     const blkBits = parseInt(document.getElementById('i2cBlkBits').value, 10) || 0;
     await this.driver.i2cSetCfg(dev7, addrBytes, page, blkBits);
   },
 
-  async probeI2cBus() {
-    if (!(await this.ensureConnected())) return;
-    try {
-      const bitmap = await this.driver.i2cProbe();
-      const found = [];
-      for (let i = 0; i < 8; i++) {
-        if (bitmap & (1 << i)) found.push('0x' + (0x50 + i).toString(16).toUpperCase());
-      }
-      this.log(found.length
-        ? `I2C 扫描完成 (0x50): 检测到响应地址 [${found.join(', ')}] (bitmap=0x${bitmap.toString(16).padStart(2,'0')})`
-        : `I2C 扫描完成: 0x50~0x57 无器件应答。`);
-    } catch (err) {
-      this.log(`I2C 扫描失败: ${err.message}`);
-    }
-  },
-
   async detectChip() {
     if (!(await this.ensureConnected())) return;
     if (this.currentChip.type === 'I2C') {
-      await this.probeI2cBus();
+      this.log('I2C 24Cxx 不支持自动检测型号，请在型号列表中手动选择。');
       return;
     }
     try {

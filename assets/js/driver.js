@@ -369,12 +369,7 @@ export class CH552HighSpeedDriver {
   }
 
   // 4.14 I2C 24Cxx Commands (0x50..0x53)
-  async i2cProbe() {
-    await this.sendCmdFrame(CH552_CONST.CMD_I2C_PROBE, [], 'CMD_I2C_PROBE');
-    const r = await this.readSmallReply(2, 'I2C_PROBE_REPLY');
-    if (r[0] !== 0) throw new Error(`I2C 扫描失败: ${STATUS_NAMES[r[0]]}`);
-    return r[1];
-  }
+  // CMD_I2C_PROBE (0x50) / 总线扫描已移除：24Cxx 型号由用户手动选择。
 
   async i2cSetCfg(dev7, addrBytes, page, blkBits) {
     const payload = [dev7 & 0xFF, addrBytes & 0xFF, page & 0xFF, blkBits & 0xFF];

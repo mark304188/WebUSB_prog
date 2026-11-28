@@ -232,17 +232,5 @@ Object.assign(ProgrammerApp.prototype, {
     }
   },
 
-  syncI2cAddrPins() {
-    const val = parseInt(document.getElementById('i2cDevAddr').value, 16);
-    document.getElementById('chkA0').checked = !!(val & 1);
-    document.getElementById('chkA1').checked = !!(val & 2);
-    document.getElementById('chkA2').checked = !!(val & 4);
-  },
-
-  updateI2cAddrFromPins() {
-    const a0 = document.getElementById('chkA0').checked ? 1 : 0;
-    const a1 = document.getElementById('chkA1').checked ? 2 : 0;
-    const a2 = document.getElementById('chkA2').checked ? 4 : 0;
-    document.getElementById('i2cDevAddr').value = '0x' + (0x50 | a2 | a1 | a0).toString(16);
-  }
+  // 24Cxx 的 A2/A1/A0 地址脚固定接地，器件地址恒为 0x50。
 });
