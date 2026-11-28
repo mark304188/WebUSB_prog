@@ -90,7 +90,7 @@
           <input type="checkbox" id="chkAutoVerify" checked class="rounded text-blue-600" />
           <span>写入后自动满速校验 (Verify)</span>
         </label>
-        <label class="flex items-center gap-2 cursor-pointer py-0.5">
+        <label id="hwAccelRow" class="flex items-center gap-2 cursor-pointer py-0.5">
           <input type="checkbox" id="chkUseHwAccel" checked class="rounded text-blue-600" />
           <span>启用固件硬件加速 (0x23/0x24/0x27)</span>
         </label>
@@ -245,6 +245,7 @@
                 </span>
                 <span class="text-[10px] text-slate-400">WebUSB</span>
               </button>
+              <!-- CH341A / serprog support is temporarily disabled.
               <button id="modeOptionCh341" onclick="app.setDriverMode('ch341')" title="CH341A SPI 模式" class="w-full text-left px-2.5 py-1.5 flex items-center justify-between text-slate-700 hover:bg-slate-50">
                 <span class="flex items-center gap-1.5">
                   <span class="w-2 h-2 rounded-full bg-cyan-500"></span>
@@ -260,6 +261,7 @@
                 <span class="text-[10px] text-amber-600">预留</span>
               </button>
               <div class="border-t border-slate-200 my-1"></div>
+              -->
               <button id="modeOptionMock" onclick="app.setDriverMode('mock')" class="w-full text-left px-2.5 py-1.5 flex items-center justify-between text-slate-700 hover:bg-slate-50">
                 <span class="flex items-center gap-1.5">
                   <span class="w-2 h-2 rounded-full bg-amber-500"></span>
@@ -283,7 +285,7 @@
           </button>
 
           <!-- USB Debug Visibility -->
-          <label class="flex items-center justify-between gap-2 cursor-pointer pt-1.5 border-t border-slate-200">
+          <label id="usbDebugToggleRow" class="flex items-center justify-between gap-2 cursor-pointer pt-1.5 border-t border-slate-200">
             <span class="text-slate-600 font-medium">显示 USB 调试选项</span>
             <input type="checkbox" id="chkShowUsbDebug" onchange="app.toggleUsbDebug()" class="rounded text-blue-600" />
           </label>
