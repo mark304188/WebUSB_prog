@@ -2,12 +2,20 @@ import { ProgrammerApp } from './core.js';
 
 // Status registers, write protection and GPIO helpers.
 Object.assign(ProgrammerApp.prototype, {
-  async pollNorWip() {
-    for (let i = 0; i < 120; i++) {
+  async pollNorWip(timeoutMs = 30000) {
+    // The vendor demo (CH34xFlash_Wait) waits for WIP without any iteration
+    // limit. Silently giving up while the chip is still busy makes the next
+    // erase/program command be ignored by the flash, so use a real timeout
+    // and report it.
+    const t0 = performance.now();
+    for (;;) {
       await this.driver.setCs(0);
       const rx = await this.driver.spiXfer([0x05, 0x00]);
       await this.driver.setCs(1);
       if ((rx[1] & 0x01) === 0) return;
+      if (performance.now() - t0 > timeoutMs) {
+        throw new Error(`等待 NOR 操作完成超时 (${timeoutMs} ms, SR1=0x${rx[1].toString(16)})`);
+      }
     }
   },
 

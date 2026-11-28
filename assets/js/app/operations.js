@@ -3,6 +3,22 @@ import { CHIP_DATABASE } from '../chips.js';
 
 // High-level read / write / erase / verify / benchmark flows.
 Object.assign(ProgrammerApp.prototype, {
+  resetCh341Stats() {
+    if (this.driver?.stats) {
+      Object.assign(this.driver.stats, {
+        commands: 0, chunks: 0, shortPackets: 0, timeouts: 0, retries: 0, resets: 0, drained: 0
+      });
+    }
+  },
+
+  ch341Diag() {
+    if (this.driverMode !== 'ch341' || !this.driver?.stats) return '';
+    const s = this.driver.stats;
+    const chunk = this.formatByteSize(this.driver.readChunkBytes || 4096);
+    const speed = this.driver.streamSpeed === 0 ? '400 kHz' : '2 MHz';
+    return ` | CH341A 诊断: SPI=${speed}, 命令 ${s.commands}, 读取块 ${s.chunks}(${chunk}), 短包 ${s.shortPackets}, 超时 ${s.timeouts}, 重试 ${s.retries}, 恢复 ${s.resets}`;
+  },
+
   async applySpiConfig() {
     if (!this.connected) return;
     // SPI 硬件配置固定为自动满速：div=2 (12 MHz), Mode 0。
@@ -89,9 +105,11 @@ Object.assign(ProgrammerApp.prototype, {
     if (this.busy) return;
 
     this.setBusy(true, '正在满速读取芯片...');
+    this.resetCh341Stats();
     const t0 = performance.now();
     const total = this.mainBuffer.length;
-    const { chunkBytes } = this.getPipelineConfig();
+    const { chunkBytes: configuredChunk } = this.getPipelineConfig();
+    const chunkBytes = this.driverMode === 'ch341' ? Math.min(configuredChunk, 4096) : configuredChunk;
 
     this.log(`开始满速读取 [${this.currentChip.name}] (${total.toLocaleString()} B, 单次指令块=${this.formatByteSize(chunkBytes)})...`);
 
@@ -178,9 +196,9 @@ Object.assign(ProgrammerApp.prototype, {
       this.oobMismatchSet.clear();
       this.renderVisibleHexRows();
       this.updateCursorStats(true);
-      this.log(`读取完成! 总计 ${total.toLocaleString()} B | 耗时 ${elapsedSec.toFixed(2)} s | 平均速度: ${avgKib.toFixed(1)} KiB/s | CRC32=${document.getElementById('lblCrc32').textContent}`);
+      this.log(`读取完成! 总计 ${total.toLocaleString()} B | 耗时 ${elapsedSec.toFixed(2)} s | 平均速度: ${avgKib.toFixed(1)} KiB/s | CRC32=${document.getElementById('lblCrc32').textContent}${this.ch341Diag()}`);
     } catch (err) {
-      this.log(`读取中止: ${err.message}`);
+      this.log(`读取中止: ${err.message}${this.ch341Diag()}`);
     } finally {
       this.setBusy(false);
     }
@@ -191,9 +209,10 @@ Object.assign(ProgrammerApp.prototype, {
     if (this.busy) return;
 
     this.setBusy(true, '正在高速擦除芯片...');
+    this.resetCh341Stats();
     const t0 = performance.now();
     const total = this.mainBuffer.length;
-    const useAccel = document.getElementById('chkUseHwAccel').checked;
+    const useAccel = this.supportsAcceleration() && document.getElementById('chkUseHwAccel').checked;
 
     this.log(`开始擦除芯片 [${this.currentChip.name}]...`);
     try {
@@ -219,8 +238,7 @@ Object.assign(ProgrammerApp.prototype, {
             await this.driver.norEraseAccel(addr, len);
           } else {
             for (let s = addr; s < addr + len; s += 4096) {
-              await this.driver.streamWrite([0x06], null);
-              await this.driver.streamWrite([0x20, (s >>> 16) & 0xFF, (s >>> 8) & 0xFF, s & 0xFF], null);
+              await this.driver.streamWrite([0x20, (s >>> 16) & 0xFF, (s >>> 8) & 0xFF, s & 0xFF], null, { wren: true });
               await this.pollNorWip();
             }
           }
@@ -239,17 +257,16 @@ Object.assign(ProgrammerApp.prototype, {
           if (this.abortRequested) throw new Error('用户中止擦除');
           const tc = performance.now();
           const pageAddr = b * pagesPerBlock;
-          await this.driver.streamWrite([0x06], null);
-          await this.driver.streamWrite([0xD8, (pageAddr >>> 16) & 0xFF, (pageAddr >>> 8) & 0xFF, pageAddr & 0xFF], null);
+          await this.driver.streamWrite([0xD8, (pageAddr >>> 16) & 0xFF, (pageAddr >>> 8) & 0xFF, pageAddr & 0xFF], null, { wren: true });
           await this.pollNandOip();
           this.updateProgressTelemetry(Math.min(total, (b + 1) * blockSize), total, t0, blockSize, performance.now() - tc, '块擦除 NAND');
         }
       }
 
       const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
-      this.log(`芯片擦除成功! 耗时 ${elapsedSec} s`);
+      this.log(`芯片擦除成功! 耗时 ${elapsedSec} s${this.ch341Diag()}`);
     } catch (err) {
-      this.log(`擦除失败: ${err.message}`);
+      this.log(`擦除失败: ${err.message}${this.ch341Diag()}`);
     } finally {
       this.setBusy(false);
     }
@@ -261,7 +278,7 @@ Object.assign(ProgrammerApp.prototype, {
 
     const autoErase = document.getElementById('chkAutoErase').checked;
     const autoVerify = document.getElementById('chkAutoVerify').checked;
-    const useAccel = document.getElementById('chkUseHwAccel').checked;
+    const useAccel = this.supportsAcceleration() && document.getElementById('chkUseHwAccel').checked;
 
     if (autoErase && this.currentChip.type !== 'I2C') {
       await this.eraseChip();
@@ -269,6 +286,7 @@ Object.assign(ProgrammerApp.prototype, {
     }
 
     this.setBusy(true, '正在满速烧录写入...');
+    this.resetCh341Stats();
     const t0 = performance.now();
     const total = this.mainBuffer.length;
     const { chunkBytes } = this.getPipelineConfig();
@@ -299,8 +317,7 @@ Object.assign(ProgrammerApp.prototype, {
             for (let pOff = 0; pOff < slice.length; pOff += 256) {
               const curAddr = addr + pOff;
               const pageSlice = slice.subarray(pOff, Math.min(pOff + 256, slice.length));
-              await this.driver.streamWrite([0x06], null);
-              await this.driver.streamWrite([0x02, (curAddr >>> 16) & 0xFF, (curAddr >>> 8) & 0xFF, curAddr & 0xFF], pageSlice);
+              await this.driver.streamWrite([0x02, (curAddr >>> 16) & 0xFF, (curAddr >>> 8) & 0xFF, curAddr & 0xFF], pageSlice, { wren: true });
               await this.pollNorWip();
             }
           }
@@ -360,9 +377,9 @@ Object.assign(ProgrammerApp.prototype, {
       const avgKib = (total / 1024) / elapsedSec;
       this.modifiedSet.clear();
       this.renderVisibleHexRows();
-      this.log(`烧录写入成功! 总计 ${total.toLocaleString()} B | 耗时 ${elapsedSec.toFixed(2)} s | 平均写速: ${avgKib.toFixed(1)} KiB/s`);
+      this.log(`烧录写入成功! 总计 ${total.toLocaleString()} B | 耗时 ${elapsedSec.toFixed(2)} s | 平均写速: ${avgKib.toFixed(1)} KiB/s${this.ch341Diag()}`);
     } catch (err) {
-      this.log(`写入失败: ${err.message}`);
+      this.log(`写入失败: ${err.message}${this.ch341Diag()}`);
       this.setBusy(false);
       return;
     }
@@ -378,9 +395,11 @@ Object.assign(ProgrammerApp.prototype, {
     if (this.busy) return;
 
     this.setBusy(true, '正在满速校验芯片数据...');
+    this.resetCh341Stats();
     const t0 = performance.now();
     const total = this.mainBuffer.length;
-    const { chunkBytes } = this.getPipelineConfig();
+    const { chunkBytes: configuredChunk } = this.getPipelineConfig();
+    const chunkBytes = this.driverMode === 'ch341' ? Math.min(configuredChunk, 4096) : configuredChunk;
     this.mismatchSet.clear();
     this.oobMismatchSet.clear();
 
@@ -530,10 +549,10 @@ Object.assign(ProgrammerApp.prototype, {
           this.log(`校验发现差异! 共 ${diffCount.toLocaleString()} 字节不一致 (${parts.join(' / ')}) | 首处 OOB 差异地址: 0x${firstOobDiffAddr.toString(16).padStart(8,'0').toUpperCase()} (芯片=0x${firstOobChipVal.toString(16).padStart(2,'0')}, 缓冲区=0x${firstOobBufVal.toString(16).padStart(2,'0')})`);
         }
       } else {
-        this.log(`校验 100% 通过 (Verify OK)! 全部 ${total.toLocaleString()} 字节完全一致 | 耗时 ${elapsedSec.toFixed(2)} s (${avgKib.toFixed(1)} KiB/s)`);
+        this.log(`校验 100% 通过 (Verify OK)! 全部 ${total.toLocaleString()} 字节完全一致 | 耗时 ${elapsedSec.toFixed(2)} s (${avgKib.toFixed(1)} KiB/s)${this.ch341Diag()}`);
       }
     } catch (err) {
-      this.log(`校验中止: ${err.message}`);
+      this.log(`校验中止: ${err.message}${this.ch341Diag()}`);
     } finally {
       this.setBusy(false);
     }

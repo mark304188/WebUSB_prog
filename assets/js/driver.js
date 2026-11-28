@@ -274,7 +274,10 @@ export class CH552HighSpeedDriver {
   }
 
   // 4.10 Stream Write (0x20) with OS-level burst
-  async streamWrite(prefixBytes, dataBytes) {
+  async streamWrite(prefixBytes, dataBytes, opts = {}) {
+    // Program/erase commands clear the write-enable latch, so the caller can
+    // ask for WREN to be re-sent as part of the same stream command.
+    if (opts.wren) await this.streamWrite([0x06], null);
     const count = dataBytes ? dataBytes.length : 0;
     const preLen = prefixBytes ? prefixBytes.length : 0;
     const payload = [
