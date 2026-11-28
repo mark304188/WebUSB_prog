@@ -14,14 +14,13 @@ const EN = {
   "8x 深度流水线 (默认最快)": "8x deep pipeline (Fastest default)",
   "CAPS: 等待连接...": "CAPS: waiting for connection...",
   "CAPS: 未连接": "CAPS: not connected",
-  "CH552 WebUSB 烧录器上位机 - 满速流水线优化版 (SPI NOR / SPI NAND / I2C 24Cxx)":
-    "CH552 WebUSB Programmer - Full-Speed Pipeline (SPI NOR / SPI NAND / I2C 24Cxx)",
+  "网页烧录器 (SPI NOR / SPI NAND / I2C 24Cxx)":
+    "Web Programmer (SPI NOR / SPI NAND / I2C 24Cxx)",
   "EP0 厂商状态查询与寄存器快照 (bRequest = 0x42, wLength = 64)":
     "EP0 vendor status & register snapshot (bRequest = 0x42, wLength = 64)",
   "EP0 固件诊断 (0x42)": "EP0 Firmware Diagnostics (0x42)",
   "EP0 诊断": "EP0 Diagnostics",
   "GPIO 引脚直接驱动 (0x30/0x31)": "Direct GPIO control (0x30/0x31)",
-  "I2C 总线地址扫描 (0x50~0x57)": "I2C bus scan (0x50–0x57)",
   "I2C 高级选项 (CMD_I2C_CFG 0x51)": "I2C options (CMD_I2C_CFG 0x51)",
   "NAND OOB 处理": "NAND OOB Handling",
   "NAND OOB 备用区": "NAND OOB Spare Area",

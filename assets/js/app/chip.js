@@ -1,5 +1,5 @@
-import { ProgrammerApp } from './core.js';
-import { CHIP_DATABASE } from '../chips.js';
+import { ProgrammerApp } from './core.js?v=20261115p';
+import { CHIP_DATABASE } from '../chips.js?v=20261115p';
 
 // Chip preset selection, protocol panels and buffer allocation.
 Object.assign(ProgrammerApp.prototype, {

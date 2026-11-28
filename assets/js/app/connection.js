@@ -1,7 +1,6 @@
-import { ProgrammerApp } from './core.js';
-import { CH552_CONST } from '../constants.js';
-import { CH552HighSpeedDriver } from '../driver.js';
-import { CH341Driver } from '../ch341-driver.js';
+import { ProgrammerApp } from './core.js?v=20261115p';
+import { CH552_CONST } from '../constants.js?v=20261115p';
+import { CH552HighSpeedDriver } from '../driver.js?v=20261115p';
 // CH341A support is temporarily disabled. Uncomment this import together with
 // the blocks marked "CH341A / serprog (disabled)" to turn it back on.
 // import { CH341Driver } from '../ch341-driver.js?v=20261115p';
