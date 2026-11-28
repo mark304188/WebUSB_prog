@@ -23,7 +23,7 @@
 │       ├── constants.js        # CH552 协议常量与状态码
 │       ├── chips.js            # 芯片预设数据库
 │       ├── i18n.js             # 中英文界面切换
-│       ├── mock-device.js      # 硬件仿真器（含 USB 吞吐模型）
+│       ├── mock-device.js      # 硬件仿真器（已停用，含 USB 吞吐模型）
 │       ├── driver.js           # CH552 高速 WebUSB 驱动
 │       ├── ch341-driver.js     # CH341A SPI WebUSB 驱动
 │       └── app/
@@ -50,12 +50,16 @@ USB 调试选项（USB 抓包、EP0 诊断、抓包策略、指令块粒度 / UR
 可在左侧「设备连接」面板中勾选「显示 USB 调试选项」开启。传输参数默认使用
 256 KiB 指令块和 8x URB 流水线。NAND OOB 标签页只在当前芯片为 SPI NAND 时显示。
 
-编程器模式使用折叠菜单选择：CH552 使用 CH552 协议，硬件仿真器用于无硬件测试。
+编程器模式目前**只支持 CH552**（WebUSB，VID 0x1A86 / PID 0x5507）。
 
-> **CH341A 与 serprog 支持已暂时关闭**（菜单项、驱动创建和连接逻辑均已注释，
-> 保留在代码中以便后续恢复）。如需重新启用，取消 `index.html` 中两个模式按钮的
-> 注释，并恢复 `assets/js/app/connection.js` 中标记为
-> `CH341A / serprog (disabled)` 的代码块与 `CH341Driver` 导入。
+> **CH341A、serprog 与硬件仿真器均已暂时关闭**（菜单项、驱动创建、连接逻辑以及
+> 仿真器回退均已注释，代码保留以便后续恢复）。如需重新启用：
+> - CH341A / serprog：取消 `index.html` 中两个模式按钮的注释，并恢复
+>   `assets/js/app/connection.js` 中标记为 `CH341A / serprog (disabled)` 的代码块
+>   与 `CH341Driver` 导入；
+> - 硬件仿真器：取消 `index.html` 中 `modeOptionMock` 按钮的注释，恢复
+>   `connection.js` 的 `mock` 模式条目、`driver.js` 的 `connectMock()` 与
+>   `HighSpeedMockCH552Device` 导入。
 
 CH341A 模式当前只实现 SPI。I2C、GPIO 和 EP0 厂商诊断在 CH341A 模式下不可用。
 连接 CH341A 前需要让浏览器能够访问该 USB 设备（Windows 通常需要 WinUSB/libusb

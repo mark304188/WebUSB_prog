@@ -1,24 +1,24 @@
-import { ProgrammerApp } from './core.js?v=20261115t';
-import { CH552_CONST } from '../constants.js?v=20261115t';
-import { CH552HighSpeedDriver } from '../driver.js?v=20261115t';
+import { ProgrammerApp } from './core.js?v=20261115u';
+import { CH552_CONST } from '../constants.js?v=20261115u';
+import { CH552HighSpeedDriver } from '../driver.js?v=20261115u';
 // CH341A support is temporarily disabled. Uncomment this import together with
 // the blocks marked "CH341A / serprog (disabled)" to turn it back on.
-// import { CH341Driver } from '../ch341-driver.js?v=20261115t';
+// import { CH341Driver } from '../ch341-driver.js?v=20261115u';
 
 // Device mode selection, WebUSB connect/disconnect and EP0 diagnostics.
 const MODE_META = {
   ch552: { label: 'CH552', dot: 'bg-blue-500', option: 'modeOptionCh552' },
-  // CH341A / serprog (disabled)
+  // CH341A / serprog / mock (disabled)
   // ch341: { label: 'CH341A', dot: 'bg-cyan-500', option: 'modeOptionCh341' },
   // serprog: { label: 'serprog (预留)', dot: 'bg-violet-500', option: 'modeOptionSerprog' },
-  mock: { label: '硬件仿真器', dot: 'bg-amber-500', option: 'modeOptionMock' }
+  // mock: { label: '硬件仿真器', dot: 'bg-amber-500', option: 'modeOptionMock' }
 };
 
 const MODE_OPTION_ACTIVE = 'w-full text-left px-2.5 py-1.5 flex items-center justify-between bg-blue-50 text-blue-700 font-semibold';
 const MODE_OPTION_INACTIVE = 'w-full text-left px-2.5 py-1.5 flex items-center justify-between text-slate-700 hover:bg-slate-50';
-// CH341A / serprog (disabled): modes that exist in the code but are not
-// selectable from the UI right now.
-const DISABLED_MODES = new Set(['ch341', 'serprog']);
+// CH341A / serprog / mock (disabled): modes that exist in the code but are
+// not selectable from the UI right now.
+const DISABLED_MODES = new Set(['ch341', 'serprog', 'mock']);
 
 Object.assign(ProgrammerApp.prototype, {
   setDriverMode(mode) {
@@ -43,11 +43,11 @@ Object.assign(ProgrammerApp.prototype, {
 
     if (mode === 'ch552') {
       this.log('已切换至【CH552 WebUSB 硬件模式】(VID:0x1A86, PID:0x5507)');
-    // CH341A / serprog (disabled)
+    // CH341A / serprog / mock (disabled)
     // } else if (mode === 'ch341') {
     //   this.log('已切换至【CH341A SPI 硬件模式】(VID:0x1A86, PID:0x5512)');
-    } else if (mode === 'mock') {
-      this.log('已切换至【满速硬件仿真器模式】，精确模拟 660 KiB/s 读与 295~493 KiB/s 写吞吐。');
+    // } else if (mode === 'mock') {
+    //   this.log('已切换至【满速硬件仿真器模式】...');
     } else {
       this.log(`已切换至【${mode} 模式】(预留接口，驱动尚未接入)。`);
     }
@@ -55,7 +55,7 @@ Object.assign(ProgrammerApp.prototype, {
   },
 
   supportsUsbDebug() {
-    return this.driverMode === 'ch552' || this.driverMode === 'mock';
+    return this.driverMode === 'ch552';
   },
 
   supportsAcceleration() {
@@ -90,20 +90,11 @@ Object.assign(ProgrammerApp.prototype, {
 
   async ensureConnected() {
     if (this.connected) return true;
-    // CH341A / serprog (disabled)
-    // if (DISABLED_MODES.has(this.driverMode)) { ... }
-    if (this.driverMode === 'mock') {
-      await this.toggleConnect();
-      return this.connected;
-    }
-
+    // CH341A / serprog / mock are disabled; only CH552 can connect.
     await this.toggleConnect();
     if (this.connected) return true;
-
-    this.log('未检测到 CH552 WebUSB 设备，已自动切换至【满速硬件仿真器】以便您测试！');
-    this.setDriverMode('mock');
-    await this.toggleConnect();
-    return this.connected;
+    this.log('未检测到 CH552 WebUSB 设备 (VID:0x1A86, PID:0x5507)，请检查 USB 连接后重试。');
+    return false;
   },
 
   // CH341A / serprog (disabled)
@@ -145,22 +136,17 @@ Object.assign(ProgrammerApp.prototype, {
       return;
     }
 
-    // CH341A / serprog (disabled)
+    // CH341A / serprog / mock (disabled)
     if (DISABLED_MODES.has(this.driverMode)) {
-      this.log(`【${this.driverMode}】模式支持已暂时关闭，无法连接。请选择 CH552 或硬件仿真器。`);
+      this.log(`【${this.driverMode}】模式支持已暂时关闭，无法连接。请使用 CH552 硬件。`);
       return;
     }
+    if (this.driverMode !== 'ch552') return;
 
     this.driver = this.createDriver();
 
     try {
-      if (this.driverMode === 'ch552') {
-        await this.driver.connectWebUSB();
-      } else if (this.driverMode === 'mock') {
-        await this.driver.connectMock();
-      } else {
-        return;
-      }
+      await this.driver.connectWebUSB();
       this.connected = true;
 
       const protoVer = await this.driver.ping();
@@ -170,7 +156,7 @@ Object.assign(ProgrammerApp.prototype, {
       try { ep0 = await this.driver.queryEp0Status(); } catch (e) {}
 
       this.updateConnectionUI(info, caps, ep0);
-      const linkName = this.driver.isMock ? 'SIM' : 'WebUSB';
+      const linkName = 'WebUSB';
       this.log(`连接成功 [${linkName}]: 协议=v${protoVer}, 固件=v${info.fwVersion}, UID=${ep0 ? ep0.uid : 'N/A'}, CAPS=0x${caps.caps.toString(16).padStart(4, '0')}`);
     } catch (err) {
       this.connected = false;
@@ -189,7 +175,7 @@ Object.assign(ProgrammerApp.prototype, {
 
     if (this.connected && info) {
       dot.className = 'w-2 h-2 shrink-0 rounded-full bg-emerald-400 animate-pulse';
-      const linkName = this.driver.isMock ? 'SIM' : 'USB';
+      const linkName = 'USB';
       txt.textContent = `${linkName} FW:v${info.fwVersion} UID:${ep0 ? ep0.uid : '--'}`;
       btn.className = 'w-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold px-3 py-1.5 rounded shadow flex items-center justify-center gap-1.5 transition';
       lbl.textContent = '断开连接';

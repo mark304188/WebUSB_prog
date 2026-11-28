@@ -1,4 +1,4 @@
-import { CH552_CONST } from './constants.js?v=20261115t';
+import { CH552_CONST } from './constants.js?v=20261115u';
 
 // Virtual CH552 bridge with a realistic USB throughput model.
 export class HighSpeedMockCH552Device {
