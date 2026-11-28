@@ -1,5 +1,9 @@
-import { ProgrammerApp } from './core.js?v=20261115r';
-import { CHIP_DATABASE } from '../chips.js?v=20261115r';
+import { ProgrammerApp } from './core.js?v=20261115t';
+import { CHIP_DATABASE } from '../chips.js?v=20261115t';
+
+// Largest buffer we are willing to allocate. 1 GiB covers 8 Gbit parts and is
+// still comfortable for a desktop browser (Chrome's typed-array limit is 4 GiB).
+const MAX_BUFFER_BYTES = 1024 * 1024 * 1024;
 
 // Chip preset selection, protocol panels and buffer allocation.
 Object.assign(ProgrammerApp.prototype, {
@@ -20,7 +24,7 @@ Object.assign(ProgrammerApp.prototype, {
   getNandGeometry() {
     const page = this.currentChip.page || 2048;
     const oob = this.currentChip.oob || 64;
-    const capacity = Math.min(this.currentChip.size, 128 * 1024 * 1024);
+    const capacity = Math.min(this.currentChip.size, MAX_BUFFER_BYTES);
     const pages = Math.ceil(capacity / page);
     return { page, oob, stride: page + oob, pages, capacity, physicalSize: pages * (page + oob) };
   },
@@ -173,11 +177,25 @@ Object.assign(ProgrammerApp.prototype, {
   allocateBuffersForChip(mainData = null, oobData = null) {
     const isNand = this.currentChip.type === 'SPI_NAND';
     const geom = this.getNandGeometry();
-    let mainSize = Math.min(this.currentChip.size, 128 * 1024 * 1024);
-    if (isNand && this.oobMode === 'physical') mainSize = geom.physicalSize;
+    let mainSize = Math.min(this.currentChip.size, MAX_BUFFER_BYTES);
+    if (this.currentChip.size > MAX_BUFFER_BYTES) {
+      this.log(`芯片容量 ${this.formatByteSize(this.currentChip.size)} 超过缓冲区上限，已限制为 ${this.formatByteSize(MAX_BUFFER_BYTES)}`);
+    }
+    if (isNand && this.oobMode === 'physical') {
+      mainSize = Math.min(geom.physicalSize, MAX_BUFFER_BYTES);
+      if (geom.physicalSize > MAX_BUFFER_BYTES) {
+        this.log(`物理排列缓冲区需要 ${this.formatByteSize(geom.physicalSize)}，已截断到 ${this.formatByteSize(MAX_BUFFER_BYTES)}`);
+      }
+    }
 
-    const newMain = new Uint8Array(mainSize);
-    newMain.fill(0xFF);
+    let newMain;
+    try {
+      newMain = new Uint8Array(mainSize);
+      newMain.fill(0xFF);
+    } catch (e) {
+      this.log(`缓冲区分配失败 (${this.formatByteSize(mainSize)}): ${e.message}。请改用更小的芯片容量或关闭其他标签页。`);
+      return;
+    }
     if (mainData) {
       newMain.set(mainData.subarray(0, Math.min(mainData.length, mainSize)));
     } else if (this.mainBuffer && !(isNand && this.oobMode === 'physical')) {

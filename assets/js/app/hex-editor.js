@@ -1,4 +1,4 @@
-import { ProgrammerApp } from './core.js?v=20261115r';
+import { ProgrammerApp } from './core.js?v=20261115t';
 
 // Virtual-scroll hex editor and checksum helpers.
 Object.assign(ProgrammerApp.prototype, {
@@ -142,7 +142,11 @@ Object.assign(ProgrammerApp.prototype, {
     if (!pattern.length) return;
 
     const start = (this.selectedOffset + 1) % buf.length;
-    const maxScan = Math.min(buf.length, 32 * 1024 * 1024);
+    const searchLimit = 32 * 1024 * 1024;
+    if (buf.length > searchLimit) {
+      this.log(`搜索范围限制为前 ${this.formatByteSize(searchLimit)}（缓冲区共 ${this.formatByteSize(buf.length)}）`);
+    }
+    const maxScan = Math.min(buf.length, searchLimit);
     for (let i = 0; i < maxScan; i++) {
       const idx = (start + i) % buf.length;
       if (idx + pattern.length > buf.length) continue;
@@ -156,15 +160,24 @@ Object.assign(ProgrammerApp.prototype, {
         return;
       }
     }
-    this.log(`未找到匹配内容: "${q}"`);
+    this.log(`未找到匹配内容: "${q}"（已搜索 ${this.formatByteSize(maxScan)}）`);
   },
 
   updateCursorStats(recalcSummary = true) {
     document.getElementById('lblCursorAddr').textContent =
       '0x' + this.selectedOffset.toString(16).padStart(8, '0').toUpperCase();
     if (recalcSummary) {
+      // Keep the status-bar CRC cheap: it only covers the first 16 MB. Mark it
+      // with '*' when the buffer is larger; the "full checksum" button covers
+      // the whole buffer.
+      const crcLimit = 16 * 1024 * 1024;
       const crc = this.computeCrc32(this.mainBuffer);
-      document.getElementById('lblCrc32').textContent = crc.toString(16).padStart(8, '0').toUpperCase();
+      const crcEl = document.getElementById('lblCrc32');
+      const partial = this.mainBuffer.length > crcLimit;
+      crcEl.textContent = crc.toString(16).padStart(8, '0').toUpperCase() + (partial ? '*' : '');
+      crcEl.title = partial
+        ? `CRC32 仅计算前 ${this.formatByteSize(crcLimit)}，完整值请点「计算全片校验和」`
+        : 'CRC32';
 
       // Sample non-0xFF usage
       let nonFF = 0;
@@ -179,35 +192,59 @@ Object.assign(ProgrammerApp.prototype, {
     }
   },
 
-  computeCrc32(buf) {
-    if (!this.crcTable) {
-      this.crcTable = new Uint32Array(256);
-      for (let i = 0; i < 256; i++) {
-        let c = i;
-        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
-        this.crcTable[i] = c >>> 0;
-      }
+  ensureCrcTable() {
+    if (this.crcTable) return this.crcTable;
+    this.crcTable = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      this.crcTable[i] = c >>> 0;
     }
+    return this.crcTable;
+  },
+
+  computeCrc32(buf, limit = 16 * 1024 * 1024) {
+    const table = this.ensureCrcTable();
     let crc = 0xFFFFFFFF;
-    const limit = Math.min(buf.length, 16 * 1024 * 1024);
-    for (let i = 0; i < limit; i++) {
-      crc = this.crcTable[(crc ^ buf[i]) & 0xFF] ^ (crc >>> 8);
+    const end = Math.min(buf.length, limit);
+    for (let i = 0; i < end; i++) {
+      crc = table[(crc ^ buf[i]) & 0xFF] ^ (crc >>> 8);
     }
     return (crc ^ 0xFFFFFFFF) >>> 0;
   },
 
   async calcFullChecksums() {
-    const crc = this.computeCrc32(this.mainBuffer).toString(16).padStart(8, '0').toUpperCase();
+    const buf = this.mainBuffer;
+    const table = this.ensureCrcTable();
+    let crc = 0xFFFFFFFF;
     let nonFF = 0;
-    for (let i = 0; i < this.mainBuffer.length; i++) {
-      if (this.mainBuffer[i] !== 0xFF) nonFF++;
-    }
-    let sha1Hex = 'N/A';
+    const chunk = 8 * 1024 * 1024;
     try {
-      const slice = this.mainBuffer.subarray(0, Math.min(this.mainBuffer.length, 16 * 1024 * 1024));
-      const hashBuf = await crypto.subtle.digest('SHA-1', slice);
-      sha1Hex = Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-    } catch (e) {}
-    this.log(`缓冲区统计: 总长=${this.mainBuffer.length.toLocaleString()} B | 非0xFF有效字节=${nonFF.toLocaleString()} B (${((nonFF/this.mainBuffer.length)*100).toFixed(2)}%) | CRC32=0x${crc} | SHA1=${sha1Hex}`);
+      for (let off = 0; off < buf.length; off += chunk) {
+        const end = Math.min(buf.length, off + chunk);
+        for (let i = off; i < end; i++) {
+          const b = buf[i];
+          crc = table[(crc ^ b) & 0xFF] ^ (crc >>> 8);
+          if (b !== 0xFF) nonFF++;
+        }
+        if (off && off % (128 * 1024 * 1024) === 0) {
+          this.log(`校验和计算中... ${Math.floor((off / buf.length) * 100)}%`);
+          await new Promise(r => setTimeout(r));
+        }
+      }
+      const crcHex = ((crc ^ 0xFFFFFFFF) >>> 0).toString(16).padStart(8, '0').toUpperCase();
+
+      let sha1Hex = 'N/A';
+      try {
+        if (buf.length > 64 * 1024 * 1024) this.log('正在计算 SHA-1（大缓冲区需要数秒）...');
+        const hashBuf = await crypto.subtle.digest('SHA-1', buf);
+        sha1Hex = Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+      } catch (e) {
+        sha1Hex = `不可用 (${e.name || 'error'})`;
+      }
+      this.log(`全片统计: 总长=${buf.length.toLocaleString()} B | 非0xFF有效字节=${nonFF.toLocaleString()} B (${((nonFF / Math.max(1, buf.length)) * 100).toFixed(2)}%) | CRC32=0x${crcHex} | SHA1=${sha1Hex}`);
+    } catch (err) {
+      this.log(`校验和计算失败: ${err.message}`);
+    }
   }
 });

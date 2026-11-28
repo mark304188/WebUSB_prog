@@ -1,6 +1,6 @@
-import { CHIP_DATABASE } from '../chips.js?v=20261115r';
-import { detectLanguage } from '../i18n.js?v=20261115r';
-import { CH552HighSpeedDriver } from '../driver.js?v=20261115r';
+import { CHIP_DATABASE } from '../chips.js?v=20261115t';
+import { detectLanguage } from '../i18n.js?v=20261115t';
+import { CH552HighSpeedDriver } from '../driver.js?v=20261115t';
 
 // Main application controller. Behaviour is composed from the modules
 // under ./ (connection, chip, hex-editor, files, operations, status, ui).
@@ -193,6 +193,7 @@ export class ProgrammerApp {
   }
 
   formatByteSize(bytes) {
+    if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(bytes % 1073741824 === 0 ? 0 : 2)} GB`;
     if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(bytes % 1048576 === 0 ? 0 : 1)} MB`;
     if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
     return `${bytes} B`;
