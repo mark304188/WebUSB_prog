@@ -1,6 +1,6 @@
-import { CHIP_DATABASE } from '../chips.js?v=20261115y';
-import { detectLanguage } from '../i18n.js?v=20261115y';
-import { CH552HighSpeedDriver } from '../driver.js?v=20261115y';
+import { CHIP_DATABASE } from '../chips.js?v=20261115z';
+import { detectLanguage } from '../i18n.js?v=20261115z';
+import { CH552HighSpeedDriver } from '../driver.js?v=20261115z';
 
 // Main application controller. Behaviour is composed from the modules
 // under ./ (connection, chip, hex-editor, files, operations, status, ui).
@@ -129,7 +129,7 @@ export class ProgrammerApp {
   }
 
   initWelcomeLogs() {
-    this.log('CH552 USB-SPI/I2C Bridge WebUSB Programmer - 满速流水线优化版 (v1.0 Protocol)');
+    this.log('网页烧录器 (SPI NOR / SPI NAND / I2C 24Cxx) - CH552 WebUSB (v1.0 Protocol)');
     this.log('已启用优化: [1] 取消64B JS切片 [2] 64KB~256KB OS级大块突发 [3] Promise.all 多URB预挂起流水线 [4] 零GC命令头抓包');
     this.log('--------------------------------------------------------------------------------');
     this.log(`当前选择:  ${this.currentChip.name} (${this.formatBits(this.currentChip.size)}, ${this.currentChip.size.toLocaleString()} bytes)`);

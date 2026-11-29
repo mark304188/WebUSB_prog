@@ -1,4 +1,4 @@
-import { ProgrammerApp } from './core.js?v=20261115y';
+import { ProgrammerApp } from './core.js?v=20261115z';
 
 // Virtual-scroll hex editor and checksum helpers.
 Object.assign(ProgrammerApp.prototype, {
