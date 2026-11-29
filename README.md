@@ -62,6 +62,18 @@ Cloudflare Pages 默认提供 HTTPS，满足 WebUSB 的安全上下文要求。
 
 目录结构、构建方式、芯片库再生成、部署细节与代码约定见 [AGENTS.md](./AGENTS.md)。
 
+## 致谢
+
+本项目的 SPI NOR / SPI NAND 器件库来自
+[spiflash](https://github.com/mithro/spiflash)（Apache-2.0）。spiflash 把多个上游
+项目的器件表合并为一套统一数据库，包括 flashrom、flashprog、Linux 内核、U-Boot、
+Dediprog、Rockchip、MediaTek、OpenOCD、openFPGALoader、IMSProg、QEMU 与 Zephyr。
+本项目通过 `tools/import_spiflash.py` 导出其中的 JEDEC ID、容量、擦除几何与特性等
+静态元数据，生成 `assets/data/spiflash.json`，不包含上游源代码。
+
+CH341A 的 SPI 时序参考了 flashrom 与 WCH 官方示例，界面交互参考了 AsProgrammer。
+界面字体使用 Inter 与 JetBrains Mono，均为本地打包。
+
 ## 许可证
 
 [GNU Affero General Public License v3.0](./LICENSE)
