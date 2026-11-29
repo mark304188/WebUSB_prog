@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="WebUSB SPI NOR / SPI NAND / I2C 24Cxx 网页烧录器" />
   <title>网页烧录器 (SPI NOR / SPI NAND / I2C 24Cxx)</title>
-  <link rel="stylesheet" href="./assets/css/tailwind.css?v=20261115x" />
-  <link rel="stylesheet" href="./assets/css/fonts.css?v=20261115x" />
-  <link rel="stylesheet" href="./assets/css/app.css?v=20261115x" />
+  <link rel="stylesheet" href="./assets/css/tailwind.css?v=20261115y" />
+  <link rel="stylesheet" href="./assets/css/fonts.css?v=20261115y" />
+  <link rel="stylesheet" href="./assets/css/app.css?v=20261115y" />
 </head>
 <body class="h-screen w-screen overflow-hidden flex flex-col">
 
@@ -400,11 +400,11 @@
         </div>
 
         <!-- Search & Detect Buttons -->
-        <div class="grid grid-cols-2 gap-2 mt-2.5 pt-2 border-t border-slate-200">
-          <button onclick="app.openChipSearchModal()" class="bg-gradient-to-b from-white to-slate-100 hover:to-slate-200 border border-slate-300 rounded py-1 text-xs font-medium text-slate-700 shadow-2xs active:translate-y-px">
+        <div id="chipSearchDetectRow" class="grid grid-cols-2 gap-2 mt-2.5 pt-2 border-t border-slate-200">
+          <button id="btnChipSearch" onclick="app.openChipSearchModal()" class="bg-gradient-to-b from-white to-slate-100 hover:to-slate-200 border border-slate-300 rounded py-1 text-xs font-medium text-slate-700 shadow-2xs active:translate-y-px">
             查找型号...
           </button>
-          <button onclick="app.detectChip()" class="bg-gradient-to-b from-white to-slate-100 hover:to-slate-200 border border-slate-300 rounded py-1 text-xs font-medium text-blue-700 shadow-2xs active:translate-y-px">
+          <button id="btnDetectChipPanel" onclick="app.detectChip()" class="bg-gradient-to-b from-white to-slate-100 hover:to-slate-200 border border-slate-300 rounded py-1 text-xs font-medium text-blue-700 shadow-2xs active:translate-y-px">
             检测芯片
           </button>
         </div>
@@ -762,6 +762,6 @@
     </div>
   </div>
 
-  <script type="module" src="./assets/js/main.js?v=20261115x"></script>
+  <script type="module" src="./assets/js/main.js?v=20261115y"></script>
 </body>
 </html>

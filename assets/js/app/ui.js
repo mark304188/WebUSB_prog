@@ -1,6 +1,6 @@
-import { ProgrammerApp } from './core.js?v=20261115x';
-import { CHIP_DATABASE } from '../chips.js?v=20261115x';
-import { applyLanguage } from '../i18n.js?v=20261115x';
+import { ProgrammerApp } from './core.js?v=20261115y';
+import { CHIP_DATABASE } from '../chips.js?v=20261115y';
+import { applyLanguage } from '../i18n.js?v=20261115y';
 
 // Workspace tabs, dropdowns and chip selection modal.
 Object.assign(ProgrammerApp.prototype, {
@@ -56,11 +56,17 @@ Object.assign(ProgrammerApp.prototype, {
     const showOob = isNand && this.oobMode === 'separate';
     document.getElementById('tabOobMem')?.classList.toggle('hidden', !showOob);
 
-    // 24Cxx 没有自动检测型号功能，直接隐藏「读取/检测」按钮。
+    // 24Cxx 没有自动检测型号功能，直接隐藏两处「检测」按钮
+    // （工具栏的「读ID/检测」和芯片信息区的「检测芯片」）。
     // 用行内 display 覆盖 .tb-btn 的 display:flex（.hidden 与它同权重，会被后者覆盖）。
     const isI2c = this.currentChip?.type === 'I2C';
     const detectBtn = document.getElementById('btnDetect');
     if (detectBtn) detectBtn.style.display = isI2c ? 'none' : '';
+    const panelDetectBtn = document.getElementById('btnDetectChipPanel');
+    if (panelDetectBtn) panelDetectBtn.style.display = isI2c ? 'none' : '';
+    // 只剩「查找型号...」时让它占满整行
+    const chipSearchBtn = document.getElementById('btnChipSearch');
+    if (chipSearchBtn) chipSearchBtn.style.gridColumn = isI2c ? '1 / -1' : '';
 
     // USB 调试：调试面板、抓包标签和 EP0 标签一起显示/隐藏
     document.getElementById('usbDebugPanel')?.classList.toggle('hidden', !showDebug);

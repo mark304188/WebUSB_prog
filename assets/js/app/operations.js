@@ -1,5 +1,5 @@
-import { ProgrammerApp } from './core.js?v=20261115x';
-import { CHIP_DATABASE } from '../chips.js?v=20261115x';
+import { ProgrammerApp } from './core.js?v=20261115y';
+import { CHIP_DATABASE } from '../chips.js?v=20261115y';
 
 // High-level read / write / erase / verify / benchmark flows.
 Object.assign(ProgrammerApp.prototype, {
