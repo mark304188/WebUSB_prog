@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="WebUSB SPI NOR / SPI NAND / I2C 24Cxx 网页烧录器" />
   <title>网页烧录器 (SPI NOR / SPI NAND / I2C 24Cxx)</title>
-  <link rel="stylesheet" href="./assets/css/tailwind.css?v=20261115w" />
-  <link rel="stylesheet" href="./assets/css/fonts.css?v=20261115w" />
-  <link rel="stylesheet" href="./assets/css/app.css?v=20261115w" />
+  <link rel="stylesheet" href="./assets/css/tailwind.css?v=20261115x" />
+  <link rel="stylesheet" href="./assets/css/fonts.css?v=20261115x" />
+  <link rel="stylesheet" href="./assets/css/app.css?v=20261115x" />
 </head>
 <body class="h-screen w-screen overflow-hidden flex flex-col">
 
@@ -228,8 +228,9 @@
       <div class="group-box p-2.5 shadow-2xs">
         <span class="group-box-title">设备连接</span>
         <div class="space-y-2 text-xs">
-          <!-- Programmer / Driver Mode Selector (collapsible) -->
-          <div class="relative">
+          <!-- Programmer / Driver Mode Selector: hidden while CH552 is the only
+               supported mode. Remove the `hidden` attribute to show it again. -->
+          <div class="relative" hidden>
             <button id="modeSelectBtn" type="button" onclick="app.toggleDropdown('modeMenu')" title="选择编程器 / 驱动模式" class="w-full bg-white border border-slate-300 rounded px-2 py-1.5 text-xs flex items-center justify-between hover:border-slate-400 transition">
               <span class="flex items-center gap-1.5 font-semibold text-slate-700">
                 <span id="modeDot" class="w-2 h-2 rounded-full bg-blue-500"></span>
@@ -761,6 +762,6 @@
     </div>
   </div>
 
-  <script type="module" src="./assets/js/main.js?v=20261115w"></script>
+  <script type="module" src="./assets/js/main.js?v=20261115x"></script>
 </body>
 </html>

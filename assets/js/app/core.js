@@ -1,6 +1,6 @@
-import { CHIP_DATABASE } from '../chips.js?v=20261115w';
-import { detectLanguage } from '../i18n.js?v=20261115w';
-import { CH552HighSpeedDriver } from '../driver.js?v=20261115w';
+import { CHIP_DATABASE } from '../chips.js?v=20261115x';
+import { detectLanguage } from '../i18n.js?v=20261115x';
+import { CH552HighSpeedDriver } from '../driver.js?v=20261115x';
 
 // Main application controller. Behaviour is composed from the modules
 // under ./ (connection, chip, hex-editor, files, operations, status, ui).
