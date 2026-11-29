@@ -1,6 +1,6 @@
-import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261115u';
+import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261115w';
 // Hardware simulator (mock) is disabled; uncomment together with connectMock().
-// import { HighSpeedMockCH552Device } from './mock-device.js?v=20261115u';
+// import { HighSpeedMockCH552Device } from './mock-device.js?v=20261115w';
 
 // High-speed pipelined CH552 WebUSB driver.
 export class CH552HighSpeedDriver {
