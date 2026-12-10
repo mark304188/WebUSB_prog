@@ -1,4 +1,4 @@
-import { ProgrammerApp } from './core.js?v=20261211b';
+import { ProgrammerApp } from './core.js?v=20261211c';
 
 // Status registers, write protection and GPIO helpers.
 Object.assign(ProgrammerApp.prototype, {

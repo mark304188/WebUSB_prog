@@ -1,9 +1,9 @@
-import { ProgrammerApp } from './core.js?v=20261211b';
-import { CH552_CONST } from '../constants.js?v=20261211b';
-import { CH552HighSpeedDriver } from '../driver.js?v=20261211b';
+import { ProgrammerApp } from './core.js?v=20261211c';
+import { CH552_CONST } from '../constants.js?v=20261211c';
+import { CH552HighSpeedDriver } from '../driver.js?v=20261211c';
 // CH341A support is temporarily disabled. Uncomment this import together with
 // the blocks marked "CH341A / serprog (disabled)" to turn it back on.
-// import { CH341Driver } from '../ch341-driver.js?v=20261211b';
+// import { CH341Driver } from '../ch341-driver.js?v=20261211c';
 
 // Device mode selection, WebUSB connect/disconnect and EP0 diagnostics.
 const MODE_META = {
@@ -159,7 +159,7 @@ Object.assign(ProgrammerApp.prototype, {
       this.accelDisabled = false;
       this.updateConnectionUI(info, caps, ep0);
       const linkName = 'WebUSB';
-      this.log(`连接成功 [${linkName}]: 协议=v${protoVer}, 固件=v${info.fwVersion}, UID=${ep0 ? ep0.uid : 'N/A'}, CAPS=0x${caps.caps.toString(16).padStart(4, '0')} (frame≤${caps.maxFrame}, prefix≤${caps.maxPrefix})`);
+      this.log(`连接成功 [${linkName}]: 协议=v${protoVer}, 固件=v${info.fwVersion}, UID=${ep0 ? ep0.uid : 'N/A'}, CAPS=0x${caps.caps.toString(16).padStart(4, '0')}, SPI div=${info.spiDiv}/mode${info.spiMode} (frame≤${caps.maxFrame}, prefix≤${caps.maxPrefix})`);
     } catch (err) {
       this.connected = false;
       this.updateConnectionUI();

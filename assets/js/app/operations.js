@@ -1,6 +1,6 @@
-import { ProgrammerApp } from './core.js?v=20261211b';
-import { CHIP_DATABASE } from '../chips.js?v=20261211b';
-import { CH552_CONST } from '../constants.js?v=20261211b';
+import { ProgrammerApp } from './core.js?v=20261211c';
+import { CHIP_DATABASE } from '../chips.js?v=20261211c';
+import { CH552_CONST } from '../constants.js?v=20261211c';
 
 // High-level read / write / erase / verify / benchmark flows.
 Object.assign(ProgrammerApp.prototype, {
@@ -32,6 +32,73 @@ Object.assign(ProgrammerApp.prototype, {
     if (this.accelDisabled) return;
     this.accelDisabled = true;
     this.log(`固件拒绝了硬件加速命令 (${err.message})，已自动切换为通用 SPI 路径（较慢但兼容）`);
+  },
+
+  /**
+   * Everything an aborted accelerator command leaves behind: a burst still
+   * in the OUT pipe, replies belonging to mis-parsed frames, possibly a
+   * latched CS and a flash that is still busy.  Reset the pipes, report what
+   * the firmware was doing, then wait for the chip to go idle so the generic
+   * fallback starts from a clean state.
+   */
+  async recoverAccelLink(label, err, elapsedMs) {
+    this.log(`${label} (耗时 ${(elapsedMs / 1000).toFixed(2)} s): ${err.message}`);
+    const dump = (tag, s) => {
+      if (!s) return;
+      this.log(`固件诊断${tag}: cmd=0x${s.lastCmd.toString(16).padStart(2, '0')}, stage=${s.stage}, ` +
+        `frameLen=${s.frameLen}, frameReady=${s.frameReady}, reply=${s.replyOff}/${s.replyLen}, ` +
+        `OUT=${s.outCount}, IN=${s.inCount}, tick=${s.tick}`);
+    };
+    try { dump('(失败时)', await this.driver.readDiagSample()); } catch (e) {}
+    try {
+      this.log('正在复位 USB 批量端点以重新同步链路...');
+      const proto = await this.driver.resyncLink();
+      this.log(`USB 链路已重新同步 (协议=v${proto})`);
+      try { dump('(复位后)', await this.driver.readDiagSample()); } catch (e) {}
+    } catch (e) {
+      this.log(`链路重新同步失败: ${e.message}（请拔插 USB 后重试）`);
+    }
+    try {
+      await this.pollNorWip(30000);
+    } catch (e) {
+      this.log(`恢复后闪存仍未就绪: ${e.message}`);
+    }
+  },
+
+  /**
+   * Never start an accelerated program burst while the flash is still busy:
+   * a WREN/PP issued then is ignored and the firmware reports the page as
+   * "never started".
+   */
+  async preflightNorReady(label) {
+    try {
+      await this.pollNorWip(10000);
+    } catch (e) {
+      this.log(`${label}前检查: ${e.message}`);
+      return false;
+    }
+    try {
+      await this.driver.setCs(0);
+      const rx = await this.driver.spiXfer([0x05, 0x00]);
+      await this.driver.setCs(1);
+      const sr = rx[1];
+      const flags = [];
+      if (sr & 0x01) flags.push('WIP');
+      if (sr & 0x02) flags.push('WEL');
+      const bp = (sr >> 2) & 0x07;
+      if (bp) flags.push(`BP=${bp}`);
+      this.log(`${label}前状态: SR1=0x${sr.toString(16).padStart(2, '0')}${flags.length ? ` (${flags.join(', ')})` : ''}`);
+      if (bp) {
+        this.log('警告: 芯片块保护位 (BP) 非零，编程/擦除可能被芯片忽略，请先在「状态寄存器」面板解除保护');
+      }
+      // Pre-set the write-enable latch.  WEL survives until the next
+      // program/erase completes, so a WREN pulse that the chip does not
+      // latch still leaves the first accelerated page enabled.
+      await this.driver.streamWrite([0x06], null);
+    } catch (e) {
+      this.log(`${label}前状态读取失败: ${e.message}`);
+    }
+    return true;
   },
 
   async eraseRangeGeneric(addr, len) {
@@ -248,14 +315,17 @@ Object.assign(ProgrammerApp.prototype, {
       } else if (this.currentChip.type === 'SPI_NOR') {
         await this.applySpiConfig();
         const step = 262144; // 256 KiB per accelerated erase command
+        if (useAccel) await this.preflightNorReady('加速擦除');
         for (let addr = 0; addr < total; addr += step) {
           if (this.abortRequested) throw new Error('用户中止擦除');
           const tc = performance.now();
           const len = Math.min(step, total - addr);
           if (useAccel && addr < 16777216 && (len % 4096 === 0)) {
+            const ta = performance.now();
             try {
               await this.driver.norEraseAccel(addr, len);
             } catch (err) {
+              await this.recoverAccelLink(`NOR 加速擦除失败 @0x${addr.toString(16).padStart(6, '0')}`, err, performance.now() - ta);
               this.disableAccel(err);
               useAccel = false;
               await this.eraseRangeGeneric(addr, len);
@@ -330,14 +400,17 @@ Object.assign(ProgrammerApp.prototype, {
         }
       } else if (this.currentChip.type === 'SPI_NOR') {
         await this.applySpiConfig();
+        if (useAccel) await this.preflightNorReady('加速写入');
         for (let addr = 0; addr < total; addr += writeBurstSize) {
           if (this.abortRequested) throw new Error('用户中止写入');
           const tc = performance.now();
           const slice = this.mainBuffer.subarray(addr, Math.min(addr + writeBurstSize, total));
           if (useAccel && addr < 16777216) {
+            const ta = performance.now();
             try {
               await this.driver.norProgramAccel(addr, slice);
             } catch (err) {
+              await this.recoverAccelLink(`NOR 加速写入失败 @0x${addr.toString(16).padStart(6, '0')}`, err, performance.now() - ta);
               this.disableAccel(err);
               useAccel = false;
               await this.programBurstGeneric(addr, slice);

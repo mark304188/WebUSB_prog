@@ -1,6 +1,6 @@
-import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261211b';
+import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261211c';
 // Hardware simulator (mock) is disabled; uncomment together with connectMock().
-// import { HighSpeedMockCH552Device } from './mock-device.js?v=20261211b';
+// import { HighSpeedMockCH552Device } from './mock-device.js?v=20261211c';
 
 // High-speed pipelined CH552 WebUSB driver.
 export class CH552HighSpeedDriver {
@@ -210,6 +210,80 @@ export class CH552HighSpeedDriver {
       stage: raw[28],
       uid: uidHex
     };
+  }
+
+  /**
+   * Compact EP0 diagnostic sample.  The vendor request is answered by the
+   * USB interrupt, so it still works while the main loop is spinning inside
+   * a stalled flash command - which is exactly when the bulk endpoints stop
+   * telling us anything.
+   */
+  async readDiagSample() {
+    if (!this.device) return null;
+    const res = await this.device.controlTransferIn({
+      requestType: 'vendor',
+      recipient: 'device',
+      request: CH552_CONST.EP0_DIAG_REQ,
+      value: 0,
+      index: 0
+    }, 64);
+    const raw = new Uint8Array(res.data.buffer, res.data.byteOffset, res.data.byteLength);
+    if (raw.length < 29 || String.fromCharCode(raw[0], raw[1], raw[2]) !== 'CSP') return null;
+    return {
+      lastCmd: raw[27],
+      stage: raw[28],
+      frameLen: raw[16],
+      frameReady: raw[10],
+      hadFrame: raw[15],
+      replyLen: raw[17],
+      replyOff: raw[18],
+      inPreLen: raw[19],
+      rxLen: raw[20],
+      outCount: raw[24],
+      inCount: raw[25],
+      setupCount: raw[26],
+      ep3Ctrl: raw[8],
+      tick: raw[21] | (raw[22] << 8)
+    };
+  }
+
+  /**
+   * Re-synchronise the bulk pipes after a command aborted in the middle of
+   * its data phase.
+   *
+   * The bridge keeps consuming whatever OUT packets are still in flight and
+   * parses each of them as a new command, so the replies that follow belong
+   * to garbage frames; the real reply is overwritten by them.  Everything
+   * sent afterwards reports ST_LEN until the pipes are reset, therefore the
+   * only way back is the firmware's own usb_bulk_reset(): SET_INTERFACE
+   * (selectAlternateInterface) triggers it and also drops any pending
+   * transfer in the host stack.  clearHalt() is the fallback for hosts that
+   * only reset the local pipe.
+   */
+  async resyncLink() {
+    if (!this.device) throw new Error('设备未连接');
+    let reset = false;
+    try {
+      // SET_INTERFACE: the firmware answers it with usb_bulk_reset(), which
+      // drops the half-sent reply, the queued OUT frame and restarts both
+      // toggles in the same step as the host stack.
+      await this.device.selectAlternateInterface(0, 0);
+      reset = true;
+    } catch (e) { /* not claimed / host refused: fall back below */ }
+    if (!reset) {
+      // clearHalt() only resets the local pipe on some hosts, so a stale IN
+      // buffered reply may still be pending; the PING loop below skips it.
+      for (const dir of ['out', 'in']) {
+        try { await this.device.clearHalt(dir); } catch (e) { /* best effort */ }
+      }
+    }
+    // A mis-parsed frame may have latched the software chip select.
+    await this.sendCmdFrame(CH552_CONST.CMD_CS, [1], 'CMD_CS(1) RESYNC');
+    let lastErr = null;
+    for (let i = 0; i < 3; i++) {
+      try { return await this.ping(); } catch (e) { lastErr = e; }
+    }
+    throw lastErr || new Error('链路重新同步失败');
   }
 
   async ping() {
