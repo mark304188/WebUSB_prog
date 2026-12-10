@@ -1,6 +1,10 @@
-import { CHIP_DATABASE } from '../chips.js?v=20261211a';
-import { detectLanguage } from '../i18n.js?v=20261211a';
-import { CH552HighSpeedDriver } from '../driver.js?v=20261211a';
+import { CHIP_DATABASE } from '../chips.js?v=20261211b';
+import { detectLanguage } from '../i18n.js?v=20261211b';
+import { CH552HighSpeedDriver } from '../driver.js?v=20261211b';
+
+// Web UI release version. Printed as the first console line so every copied
+// log identifies the build that produced it.
+export const APP_VERSION = '1.0';
 
 // Main application controller. Behaviour is composed from the modules
 // under ./ (connection, chip, hex-editor, files, operations, status, ui).
@@ -129,7 +133,7 @@ export class ProgrammerApp {
   }
 
   initWelcomeLogs() {
-    this.log('网页烧录器 (SPI NOR / SPI NAND / I2C 24Cxx) - CH552 WebUSB (v1.0 Protocol)');
+    this.log(`网页烧录器 v${APP_VERSION} (SPI NOR / SPI NAND / I2C 24Cxx) - CH552 WebUSB, 协议 v1.0`);
     this.log('已启用优化: [1] 取消64B JS切片 [2] 64KB~256KB OS级大块突发 [3] Promise.all 多URB预挂起流水线 [4] 零GC命令头抓包');
     this.log('--------------------------------------------------------------------------------');
     this.log(`当前选择:  ${this.currentChip.name} (${this.formatBits(this.currentChip.size)}, ${this.currentChip.size.toLocaleString()} bytes)`);

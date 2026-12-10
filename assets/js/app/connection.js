@@ -1,9 +1,9 @@
-import { ProgrammerApp } from './core.js?v=20261211a';
-import { CH552_CONST } from '../constants.js?v=20261211a';
-import { CH552HighSpeedDriver } from '../driver.js?v=20261211a';
+import { ProgrammerApp } from './core.js?v=20261211b';
+import { CH552_CONST } from '../constants.js?v=20261211b';
+import { CH552HighSpeedDriver } from '../driver.js?v=20261211b';
 // CH341A support is temporarily disabled. Uncomment this import together with
 // the blocks marked "CH341A / serprog (disabled)" to turn it back on.
-// import { CH341Driver } from '../ch341-driver.js?v=20261211a';
+// import { CH341Driver } from '../ch341-driver.js?v=20261211b';
 
 // Device mode selection, WebUSB connect/disconnect and EP0 diagnostics.
 const MODE_META = {
