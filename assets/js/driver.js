@@ -1,6 +1,6 @@
-import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261115z';
+import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261211a';
 // Hardware simulator (mock) is disabled; uncomment together with connectMock().
-// import { HighSpeedMockCH552Device } from './mock-device.js?v=20261115z';
+// import { HighSpeedMockCH552Device } from './mock-device.js?v=20261211a';
 
 // High-speed pipelined CH552 WebUSB driver.
 export class CH552HighSpeedDriver {
@@ -148,11 +148,20 @@ export class CH552HighSpeedDriver {
    * Passes the entire large data chunk (e.g. 32KiB / 64KiB / 132KiB) directly to
    * OS kernel WinUSB/libusb via `device.transferOut` without JS 64-byte slicing!
    */
-  async sendLargeBulkOut(dataBytes, note = '') {
+  async sendLargeBulkOut(dataBytes, note = '', chunkSize = 65536) {
     if (!this.device) throw new Error('设备未连接');
-    const maxOsUrb = 65536; // 64 KiB per OS URB
+    const maxOsUrb = Math.max(64, Math.min(65536, chunkSize));
     if (dataBytes.length <= maxOsUrb) {
       await this.device.transferOut(CH552_CONST.EP_OUT, dataBytes);
+    } else if (maxOsUrb < 65536) {
+      // Sequenced chunks with a URB boundary between them. The reference host
+      // tools (pyusb / ufprog) use 16-32 KiB chunks for the accelerated
+      // program burst; one huge 64 KiB URB keeps the CH552 OUT double buffer
+      // saturated and has been seen to desynchronise the frame stream.
+      for (let off = 0; off < dataBytes.length; off += maxOsUrb) {
+        const slice = dataBytes.subarray(off, Math.min(off + maxOsUrb, dataBytes.length));
+        await this.device.transferOut(CH552_CONST.EP_OUT, slice);
+      }
     } else {
       // Enqueue multiple 64 KiB OUT URBs concurrently so OS kernel streams them back-to-back
       const promises = [];
@@ -327,7 +336,8 @@ export class CH552HighSpeedDriver {
       len & 0xFF, (len >> 8) & 0xFF, (len >> 16) & 0xFF
     ];
     await this.sendCmdFrame(CH552_CONST.CMD_NOR_PROGRAM, payload, `CMD_NOR_PROGRAM(0x${addr.toString(16)}, ${len}B)`);
-    await this.sendLargeBulkOut(dataBytes, 'NOR_PROGRAM_BURST');
+    // 16 KiB chunks, matching host/speedtest.py's fw engine.
+    await this.sendLargeBulkOut(dataBytes, 'NOR_PROGRAM_BURST', 16384);
     const r = await this.readSmallReply(4, 'NOR_PROGRAM_REPLY');
     const done = r[1] | (r[2] << 8) | (r[3] << 16);
     if (r[0] !== 0) throw new Error(`NOR 加速写入失败 (完成 ${done}B): ${STATUS_NAMES[r[0]]}`);

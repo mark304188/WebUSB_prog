@@ -1,5 +1,5 @@
-import { ProgrammerApp } from './core.js?v=20261115z';
-import { CHIP_DATABASE } from '../chips.js?v=20261115z';
+import { ProgrammerApp } from './core.js?v=20261211a';
+import { CHIP_DATABASE } from '../chips.js?v=20261211a';
 
 // Largest buffer we are willing to allocate. 1 GiB covers 8 Gbit parts and is
 // still comfortable for a desktop browser (Chrome's typed-array limit is 4 GiB).

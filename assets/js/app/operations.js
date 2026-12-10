@@ -1,5 +1,6 @@
-import { ProgrammerApp } from './core.js?v=20261115z';
-import { CHIP_DATABASE } from '../chips.js?v=20261115z';
+import { ProgrammerApp } from './core.js?v=20261211a';
+import { CHIP_DATABASE } from '../chips.js?v=20261211a';
+import { CH552_CONST } from '../constants.js?v=20261211a';
 
 // High-level read / write / erase / verify / benchmark flows.
 Object.assign(ProgrammerApp.prototype, {
@@ -17,6 +18,38 @@ Object.assign(ProgrammerApp.prototype, {
     const chunk = this.formatByteSize(this.driver.readChunkBytes || 4096);
     const speed = this.driver.streamSpeed === 0 ? '400 kHz' : '2 MHz';
     return ` | CH341A 诊断: SPI=${speed}, 命令 ${s.commands}, 读取块 ${s.chunks}(${chunk}), 短包 ${s.shortPackets}, 超时 ${s.timeouts}, 重试 ${s.retries}, 恢复 ${s.resets}`;
+  },
+
+  canUseAccel() {
+    if (!this.supportsAcceleration()) return false;
+    if (this.accelDisabled) return false;
+    if (!document.getElementById('chkUseHwAccel')?.checked) return false;
+    const caps = this.driver?.caps || 0;
+    return (caps & CH552_CONST.CAP_NOR_ACCEL) !== 0;
+  },
+
+  disableAccel(err) {
+    if (this.accelDisabled) return;
+    this.accelDisabled = true;
+    this.log(`固件拒绝了硬件加速命令 (${err.message})，已自动切换为通用 SPI 路径（较慢但兼容）`);
+  },
+
+  async eraseRangeGeneric(addr, len) {
+    for (let s = addr; s < addr + len; s += 4096) {
+      if (this.abortRequested) throw new Error('用户中止擦除');
+      await this.driver.streamWrite([0x20, (s >>> 16) & 0xFF, (s >>> 8) & 0xFF, s & 0xFF], null, { wren: true });
+      await this.pollNorWip();
+    }
+  },
+
+  async programBurstGeneric(addr, slice) {
+    for (let pOff = 0; pOff < slice.length; pOff += 256) {
+      if (this.abortRequested) throw new Error('用户中止写入');
+      const curAddr = addr + pOff;
+      const pageSlice = slice.subarray(pOff, Math.min(pOff + 256, slice.length));
+      await this.driver.streamWrite([0x02, (curAddr >>> 16) & 0xFF, (curAddr >>> 8) & 0xFF, curAddr & 0xFF], pageSlice, { wren: true });
+      await this.pollNorWip();
+    }
   },
 
   async applySpiConfig() {
@@ -197,7 +230,7 @@ Object.assign(ProgrammerApp.prototype, {
     this.resetCh341Stats();
     const t0 = performance.now();
     const total = this.mainBuffer.length;
-    const useAccel = this.supportsAcceleration() && document.getElementById('chkUseHwAccel').checked;
+    let useAccel = this.canUseAccel();
 
     this.log(`开始擦除芯片 [${this.currentChip.name}]...`);
     try {
@@ -220,12 +253,15 @@ Object.assign(ProgrammerApp.prototype, {
           const tc = performance.now();
           const len = Math.min(step, total - addr);
           if (useAccel && addr < 16777216 && (len % 4096 === 0)) {
-            await this.driver.norEraseAccel(addr, len);
-          } else {
-            for (let s = addr; s < addr + len; s += 4096) {
-              await this.driver.streamWrite([0x20, (s >>> 16) & 0xFF, (s >>> 8) & 0xFF, s & 0xFF], null, { wren: true });
-              await this.pollNorWip();
+            try {
+              await this.driver.norEraseAccel(addr, len);
+            } catch (err) {
+              this.disableAccel(err);
+              useAccel = false;
+              await this.eraseRangeGeneric(addr, len);
             }
+          } else {
+            await this.eraseRangeGeneric(addr, len);
           }
           this.updateProgressTelemetry(addr + len, total, t0, len, performance.now() - tc, '加速擦除 NOR');
         }
@@ -263,12 +299,14 @@ Object.assign(ProgrammerApp.prototype, {
 
     const autoErase = document.getElementById('chkAutoErase').checked;
     const autoVerify = document.getElementById('chkAutoVerify').checked;
-    const useAccel = this.supportsAcceleration() && document.getElementById('chkUseHwAccel').checked;
 
     if (autoErase && this.currentChip.type !== 'I2C') {
       await this.eraseChip();
       if (this.abortRequested) return;
     }
+
+    // Evaluate after the (optional) erase: it may have disabled acceleration.
+    let useAccel = this.canUseAccel();
 
     this.setBusy(true, '正在满速烧录写入...');
     this.resetCh341Stats();
@@ -297,14 +335,15 @@ Object.assign(ProgrammerApp.prototype, {
           const tc = performance.now();
           const slice = this.mainBuffer.subarray(addr, Math.min(addr + writeBurstSize, total));
           if (useAccel && addr < 16777216) {
-            await this.driver.norProgramAccel(addr, slice);
-          } else {
-            for (let pOff = 0; pOff < slice.length; pOff += 256) {
-              const curAddr = addr + pOff;
-              const pageSlice = slice.subarray(pOff, Math.min(pOff + 256, slice.length));
-              await this.driver.streamWrite([0x02, (curAddr >>> 16) & 0xFF, (curAddr >>> 8) & 0xFF, curAddr & 0xFF], pageSlice, { wren: true });
-              await this.pollNorWip();
+            try {
+              await this.driver.norProgramAccel(addr, slice);
+            } catch (err) {
+              this.disableAccel(err);
+              useAccel = false;
+              await this.programBurstGeneric(addr, slice);
             }
+          } else {
+            await this.programBurstGeneric(addr, slice);
           }
           this.updateProgressTelemetry(addr + slice.length, total, t0, slice.length, performance.now() - tc, '满速写 NOR');
         }
