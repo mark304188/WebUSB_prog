@@ -1,4 +1,4 @@
-import { ProgrammerApp } from './core.js?v=20261211e';
+import { ProgrammerApp } from './core.js?v=20261211f';
 
 // Status registers, write protection and GPIO helpers.
 Object.assign(ProgrammerApp.prototype, {
@@ -52,9 +52,7 @@ Object.assign(ProgrammerApp.prototype, {
         await this.driver.streamWrite([0x1F, 0xA0, 0x00], null);
         this.log('已解除 SPI NAND 全片块保护锁: SET FEATURE (1Fh A0h 00h) -> BP2:0=000');
       } else if (this.currentChip.type === 'SPI_NOR') {
-        await this.driver.streamWrite([0x06], null);
-        await this.driver.streamWrite([0x01, 0x00], null);
-        this.log('已解除 SPI NOR 状态寄存器写保护: WREN (06h) + WRSR1 (01h 00h)');
+        await this.ensureNorWritable('解除写保护', { force: true });
       } else {
         await this.driver.gpioWrite(1, 0);
         this.log('I2C 24Cxx 写保护引脚 P3.4 已配置为写时自动拉低。');
@@ -62,6 +60,54 @@ Object.assign(ProgrammerApp.prototype, {
     } catch (err) {
       this.log(`解锁失败: ${err.message}`);
     }
+  },
+
+  async readNorSr1() {
+    await this.driver.setCs(0);
+    const rx = await this.driver.spiXfer([0x05, 0x00]);
+    await this.driver.setCs(1);
+    return rx[1];
+  },
+
+  describeNorSr1(sr) {
+    const flags = [];
+    if (sr & 0x01) flags.push('WIP=1 (忙)');
+    if (sr & 0x02) flags.push('WEL=1');
+    if (sr & 0x80) flags.push('SRP0=1');
+    if (sr & 0x20) flags.push('S5=1 (TB/CMP/SRP1)');
+    const bp = (sr >> 2) & 0x07;
+    if (bp) flags.push(`BP=${bp.toString(2).padStart(3, '0')}`);
+    return `SR1=0x${sr.toString(16).padStart(2, '0').toUpperCase()}${flags.length ? ` (${flags.join(', ')})` : ''}`;
+  },
+
+  /**
+   * A status register with block-protection bits set makes the chip ignore
+   * every program and erase command: WIP never rises, so the firmware
+   * reports the sector as "never started" and the host would see a burst
+   * that made no progress.  Clear it before writing and verify that the
+   * write-protect field really reads back zero.
+   */
+  async ensureNorWritable(label, opts = {}) {
+    let sr = await this.readNorSr1();
+    // Bits 5..2 carry the protection field (BP2:0 plus TB/SRP1 or BP3).
+    const locked = (sr & 0x3C) !== 0;
+    if (!locked && !opts.force) {
+      this.log(`${label}前状态: ${this.describeNorSr1(sr)}`);
+      return sr;
+    }
+    this.log(`${label}前检测到写保护: ${this.describeNorSr1(sr)}，正在解除 (WREN + WRSR1=0x00)...`);
+    await this.driver.streamWrite([0x06], null);
+    await this.driver.streamWrite([0x01, 0x00], null);
+    await new Promise(r => setTimeout(r, 10)); // tW of the status write
+    sr = await this.readNorSr1();
+    if ((sr & 0x3C) !== 0) {
+      let wp = 'N/A';
+      try { wp = (await this.driver.gpioRead(0)) ? '高 (可写)' : '低 (写保护锁死)'; } catch (e) {}
+      throw new Error(`写保护无法解除: ${this.describeNorSr1(sr)}, /WP(P3.2)=${wp}。` +
+        '可能原因: WP# 被拉低、状态寄存器被 SRP 硬件锁定，或块保护位被 OTP 一次性锁定。');
+    }
+    this.log(`写保护已解除: ${this.describeNorSr1(sr)}`);
+    return sr;
   },
 
   async toggleNandInternalEcc(enable) {

@@ -1,6 +1,6 @@
-import { ProgrammerApp } from './core.js?v=20261211e';
-import { CHIP_DATABASE } from '../chips.js?v=20261211e';
-import { CH552_CONST } from '../constants.js?v=20261211e';
+import { ProgrammerApp } from './core.js?v=20261211f';
+import { CHIP_DATABASE } from '../chips.js?v=20261211f';
+import { CH552_CONST } from '../constants.js?v=20261211f';
 
 // High-level read / write / erase / verify / benchmark flows.
 Object.assign(ProgrammerApp.prototype, {
@@ -78,32 +78,15 @@ Object.assign(ProgrammerApp.prototype, {
   async preflightNorReady(label) {
     try {
       await this.pollNorWip(10000);
-    } catch (e) {
-      this.log(`${label}前检查: ${e.message}`);
-      return false;
-    }
-    try {
-      await this.driver.setCs(0);
-      const rx = await this.driver.spiXfer([0x05, 0x00]);
-      await this.driver.setCs(1);
-      const sr = rx[1];
-      const flags = [];
-      if (sr & 0x01) flags.push('WIP');
-      if (sr & 0x02) flags.push('WEL');
-      const bp = (sr >> 2) & 0x07;
-      if (bp) flags.push(`BP=${bp}`);
-      this.log(`${label}前状态: SR1=0x${sr.toString(16).padStart(2, '0')}${flags.length ? ` (${flags.join(', ')})` : ''}`);
-      if (bp) {
-        this.log('警告: 芯片块保护位 (BP) 非零，编程/擦除可能被芯片忽略，请先在「状态寄存器」面板解除保护');
-      }
       // Pre-set the write-enable latch.  WEL survives until the next
       // program/erase completes, so a WREN pulse that the chip does not
       // latch still leaves the first accelerated page enabled.
       await this.driver.streamWrite([0x06], null);
+      return true;
     } catch (e) {
-      this.log(`${label}前状态读取失败: ${e.message}`);
+      this.log(`${label}前检查: ${e.message}`);
+      return false;
     }
-    return true;
   },
 
   async eraseRangeGeneric(addr, len) {
@@ -345,6 +328,7 @@ Object.assign(ProgrammerApp.prototype, {
         await this.applySpiConfig();
         const step = 262144; // 256 KiB per accelerated erase command
         this.log(`擦除模式: 硬件加速=${useAccel ? 'ON (固件内循环)' : 'OFF (逐扇区 SPI)'}, 单次 ${this.formatByteSize(step)}`);
+        await this.ensureNorWritable('擦除');
         if (useAccel) await this.preflightNorReady('加速擦除');
         for (let addr = 0; addr < total; addr += step) {
           if (this.abortRequested) throw new Error('用户中止擦除');
@@ -432,6 +416,7 @@ Object.assign(ProgrammerApp.prototype, {
         }
       } else if (this.currentChip.type === 'SPI_NOR') {
         await this.applySpiConfig();
+        await this.ensureNorWritable('写入');
         if (useAccel) await this.preflightNorReady('加速写入');
         for (let addr = 0; addr < total; addr += writeBurstSize) {
           if (this.abortRequested) throw new Error('用户中止写入');

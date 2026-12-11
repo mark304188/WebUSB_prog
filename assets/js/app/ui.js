@@ -1,6 +1,6 @@
-import { ProgrammerApp } from './core.js?v=20261211e';
-import { CHIP_DATABASE } from '../chips.js?v=20261211e';
-import { applyLanguage } from '../i18n.js?v=20261211e';
+import { ProgrammerApp } from './core.js?v=20261211f';
+import { CHIP_DATABASE } from '../chips.js?v=20261211f';
+import { applyLanguage } from '../i18n.js?v=20261211f';
 
 // Workspace tabs, dropdowns and chip selection modal.
 Object.assign(ProgrammerApp.prototype, {
