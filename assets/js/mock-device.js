@@ -1,4 +1,4 @@
-import { CH552_CONST } from './constants.js?v=20261211c';
+import { CH552_CONST } from './constants.js?v=20261211d';
 
 // Virtual CH552 bridge with a realistic USB throughput model.
 export class HighSpeedMockCH552Device {
@@ -413,6 +413,11 @@ export class HighSpeedMockCH552Device {
 
   async transferIn(endpointNumber, length) {
     this.ep2Count = (this.ep2Count + Math.ceil(length / 64)) & 0xFF;
+    // A bulk IN transfer polls with NAK until the device has data (it never
+    // completes empty), so wait for the reply like the real endpoint does.
+    for (let waited = 0; this.inStreamBuf.length === 0 && waited < 500; waited += 5) {
+      await new Promise(r => setTimeout(r, 5));
+    }
     const avail = this.inStreamBuf.length - this.inStreamOff;
     const take = Math.min(length, avail);
     const chunk = this.inStreamBuf.subarray(this.inStreamOff, this.inStreamOff + take);

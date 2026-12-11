@@ -1,6 +1,6 @@
-import { ProgrammerApp } from './core.js?v=20261211c';
-import { CHIP_DATABASE } from '../chips.js?v=20261211c';
-import { CH552_CONST } from '../constants.js?v=20261211c';
+import { ProgrammerApp } from './core.js?v=20261211d';
+import { CHIP_DATABASE } from '../chips.js?v=20261211d';
+import { CH552_CONST } from '../constants.js?v=20261211d';
 
 // High-level read / write / erase / verify / benchmark flows.
 Object.assign(ProgrammerApp.prototype, {
@@ -50,6 +50,11 @@ Object.assign(ProgrammerApp.prototype, {
         `OUT=${s.outCount}, IN=${s.inCount}, tick=${s.tick}`);
     };
     try { dump('(失败时)', await this.driver.readDiagSample()); } catch (e) {}
+    const bulk = this.driver.lastBulkStats;
+    if (bulk) {
+      this.log(`数据阶段: ${bulk.size} B / ${bulk.chunks} 块, 命令帧→首块 ${bulk.headerGapMs.toFixed(1)} ms, ` +
+        `最大块间隔 ${bulk.maxGapMs.toFixed(1)} ms, 总耗时 ${bulk.totalMs.toFixed(0)} ms`);
+    }
     try {
       this.log('正在复位 USB 批量端点以重新同步链路...');
       const proto = await this.driver.resyncLink();

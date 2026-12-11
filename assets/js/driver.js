@@ -1,6 +1,6 @@
-import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261211c';
+import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261211d';
 // Hardware simulator (mock) is disabled; uncomment together with connectMock().
-// import { HighSpeedMockCH552Device } from './mock-device.js?v=20261211c';
+// import { HighSpeedMockCH552Device } from './mock-device.js?v=20261211d';
 
 // High-speed pipelined CH552 WebUSB driver.
 export class CH552HighSpeedDriver {
@@ -58,6 +58,7 @@ export class CH552HighSpeedDriver {
     frame.set(payload, 2);
     this.logPacket('OUT', 'EP3(0x03)', frame, note, false);
     await this.device.transferOut(CH552_CONST.EP_OUT, frame);
+    this.lastCmdEndMs = performance.now();
   }
 
   /**
@@ -151,16 +152,35 @@ export class CH552HighSpeedDriver {
   async sendLargeBulkOut(dataBytes, note = '', chunkSize = 65536) {
     if (!this.device) throw new Error('设备未连接');
     const maxOsUrb = Math.max(64, Math.min(65536, chunkSize));
+    const stats = {
+      size: dataBytes.length,
+      chunks: 0,
+      // Time the bridge was left without a pending OUT packet.  It only waits
+      // ~130 ms (65536 spins of usb_service) before giving up with ST_TIMEOUT,
+      // so a slow JS/Chrome gap between the command frame and the data is
+      // fatal.
+      headerGapMs: Math.max(0, performance.now() - (this.lastCmdEndMs || 0)),
+      maxGapMs: 0,
+      totalMs: 0
+    };
+    const t0 = performance.now();
+    let last = t0;
+    const send = async (slice) => {
+      await this.device.transferOut(CH552_CONST.EP_OUT, slice);
+      const now = performance.now();
+      stats.chunks++;
+      stats.maxGapMs = Math.max(stats.maxGapMs, now - last);
+      last = now;
+    };
     if (dataBytes.length <= maxOsUrb) {
-      await this.device.transferOut(CH552_CONST.EP_OUT, dataBytes);
+      await send(dataBytes);
     } else if (maxOsUrb < 65536) {
       // Sequenced chunks with a URB boundary between them. The reference host
       // tools (pyusb / ufprog) use 16-32 KiB chunks for the accelerated
       // program burst; one huge 64 KiB URB keeps the CH552 OUT double buffer
       // saturated and has been seen to desynchronise the frame stream.
       for (let off = 0; off < dataBytes.length; off += maxOsUrb) {
-        const slice = dataBytes.subarray(off, Math.min(off + maxOsUrb, dataBytes.length));
-        await this.device.transferOut(CH552_CONST.EP_OUT, slice);
+        await send(dataBytes.subarray(off, Math.min(off + maxOsUrb, dataBytes.length)));
       }
     } else {
       // Enqueue multiple 64 KiB OUT URBs concurrently so OS kernel streams them back-to-back
@@ -170,7 +190,11 @@ export class CH552HighSpeedDriver {
         promises.push(this.device.transferOut(CH552_CONST.EP_OUT, slice));
       }
       await Promise.all(promises);
+      stats.chunks = promises.length;
+      stats.maxGapMs = performance.now() - t0;
     }
+    stats.totalMs = performance.now() - t0;
+    this.lastBulkStats = stats;
     this.logPacket('OUT', 'EP3(0x03)', dataBytes.subarray(0, Math.min(32, dataBytes.length)), `${note} [OS Burst ${dataBytes.length}B]`, true);
   }
 
@@ -409,12 +433,25 @@ export class CH552HighSpeedDriver {
       addr & 0xFF, (addr >> 8) & 0xFF, (addr >> 16) & 0xFF,
       len & 0xFF, (len >> 8) & 0xFF, (len >> 16) & 0xFF
     ];
-    await this.sendCmdFrame(CH552_CONST.CMD_NOR_PROGRAM, payload, `CMD_NOR_PROGRAM(0x${addr.toString(16)}, ${len}B)`);
-    // 16 KiB chunks, matching host/speedtest.py's fw engine.
-    await this.sendLargeBulkOut(dataBytes, 'NOR_PROGRAM_BURST', 16384);
-    const r = await this.readSmallReply(4, 'NOR_PROGRAM_REPLY');
+    // Arm the IN read before feeding the burst.  The bridge queues the reply
+    // as soon as the command finishes; if it aborted early, the packets still
+    // in flight get parsed as new commands and their 1-byte replies replace
+    // the pending 4-byte one (reply_begin() -> usb_in_arm() drops it), so
+    // reading afterwards only ever reports a garbage status.
+    const reply = this.readSmallReply(4, 'NOR_PROGRAM_REPLY');
+    reply.catch(() => { /* awaited below */ });
+    try {
+      await this.sendCmdFrame(CH552_CONST.CMD_NOR_PROGRAM, payload, `CMD_NOR_PROGRAM(0x${addr.toString(16)}, ${len}B)`);
+      // 16 KiB chunks, matching host/speedtest.py's fw engine.
+      await this.sendLargeBulkOut(dataBytes, 'NOR_PROGRAM_BURST', 16384);
+    } catch (err) {
+      await reply.catch(() => { /* keep the IN stream aligned */ });
+      throw err;
+    }
+    const r = await reply;
     const done = r[1] | (r[2] << 8) | (r[3] << 16);
     if (r[0] !== 0) throw new Error(`NOR 加速写入失败 (完成 ${done}B): ${STATUS_NAMES[r[0]]}`);
+    if (done !== len) throw new Error(`NOR 加速写入完成字节数不符 (${done}/${len})`);
     return done;
   }
 

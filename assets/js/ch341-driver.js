@@ -1,4 +1,4 @@
-import { CH552_CONST } from './constants.js?v=20261211c';
+import { CH552_CONST } from './constants.js?v=20261211d';
 
 /**
  * CH341A USB-SPI bridge driver.
