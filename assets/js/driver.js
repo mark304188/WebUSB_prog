@@ -1,6 +1,6 @@
-import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261211d';
+import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261211e';
 // Hardware simulator (mock) is disabled; uncomment together with connectMock().
-// import { HighSpeedMockCH552Device } from './mock-device.js?v=20261211d';
+// import { HighSpeedMockCH552Device } from './mock-device.js?v=20261211e';
 
 // High-speed pipelined CH552 WebUSB driver.
 export class CH552HighSpeedDriver {
@@ -423,6 +423,8 @@ export class CH552HighSpeedDriver {
     const r = await this.readSmallReply(4, 'NOR_ERASE_REPLY');
     const done = r[1] | (r[2] << 8) | (r[3] << 16);
     if (r[0] !== 0) throw new Error(`NOR 加速擦除失败 (完成 ${done} 扇区): ${STATUS_NAMES[r[0]]}`);
+    const expect = Math.floor(len / 4096);
+    if (done !== expect) throw new Error(`NOR 加速擦除扇区数不符 (${done}/${expect})`);
     return done;
   }
 

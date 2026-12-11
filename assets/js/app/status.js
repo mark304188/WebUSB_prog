@@ -1,19 +1,33 @@
-import { ProgrammerApp } from './core.js?v=20261211d';
+import { ProgrammerApp } from './core.js?v=20261211e';
 
 // Status registers, write protection and GPIO helpers.
 Object.assign(ProgrammerApp.prototype, {
-  async pollNorWip(timeoutMs = 30000) {
+  async pollNorWip(timeoutMs = 30000, opts = {}) {
     // The vendor demo (CH34xFlash_Wait) waits for WIP without any iteration
     // limit. Silently giving up while the chip is still busy makes the next
     // erase/program command be ignored by the flash, so use a real timeout
     // and report it.
+    //
+    // opts.requireStart: the operation must have been accepted at all - a
+    // command the chip ignored (WP# low, protected block, WREN not latched)
+    // simply never raises WIP, and waiting for it to fall would return
+    // instantly and report success for work that never happened.
+    const requireStart = opts.requireStart === true;
     const t0 = performance.now();
+    let sawBusy = false;
     for (;;) {
       await this.driver.setCs(0);
       const rx = await this.driver.spiXfer([0x05, 0x00]);
       await this.driver.setCs(1);
-      if ((rx[1] & 0x01) === 0) return;
-      if (performance.now() - t0 > timeoutMs) {
+      const elapsed = performance.now() - t0;
+      if ((rx[1] & 0x01) === 0) {
+        if (requireStart && !sawBusy && elapsed > 500) {
+          throw new Error(`命令未生效: 500 ms 内 WIP 未置位 (SR1=0x${rx[1].toString(16).padStart(2, '0')}, 写保护或 WREN 未生效)`);
+        }
+        return;
+      }
+      sawBusy = true;
+      if (elapsed > timeoutMs) {
         throw new Error(`等待 NOR 操作完成超时 (${timeoutMs} ms, SR1=0x${rx[1].toString(16)})`);
       }
     }

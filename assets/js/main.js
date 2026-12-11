@@ -1,13 +1,13 @@
-import { ProgrammerApp } from './app/core.js?v=20261211d';
-import { loadSpiflashDatabase } from './chips.js?v=20261211d';
-import { detectLanguage } from './i18n.js?v=20261211d';
-import './app/connection.js?v=20261211d';
-import './app/chip.js?v=20261211d';
-import './app/hex-editor.js?v=20261211d';
-import './app/files.js?v=20261211d';
-import './app/operations.js?v=20261211d';
-import './app/status.js?v=20261211d';
-import './app/ui.js?v=20261211d';
+import { ProgrammerApp } from './app/core.js?v=20261211e';
+import { loadSpiflashDatabase } from './chips.js?v=20261211e';
+import { detectLanguage } from './i18n.js?v=20261211e';
+import './app/connection.js?v=20261211e';
+import './app/chip.js?v=20261211e';
+import './app/hex-editor.js?v=20261211e';
+import './app/files.js?v=20261211e';
+import './app/operations.js?v=20261211e';
+import './app/status.js?v=20261211e';
+import './app/ui.js?v=20261211e';
 
 // Load the optional spiflash database before creating the app. If the fetch
 // fails, the small built-in preset list keeps the programmer usable.

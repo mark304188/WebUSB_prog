@@ -1,6 +1,6 @@
-import { ProgrammerApp } from './core.js?v=20261211d';
-import { CHIP_DATABASE } from '../chips.js?v=20261211d';
-import { CH552_CONST } from '../constants.js?v=20261211d';
+import { ProgrammerApp } from './core.js?v=20261211e';
+import { CHIP_DATABASE } from '../chips.js?v=20261211e';
+import { CH552_CONST } from '../constants.js?v=20261211e';
 
 // High-level read / write / erase / verify / benchmark flows.
 Object.assign(ProgrammerApp.prototype, {
@@ -31,7 +31,7 @@ Object.assign(ProgrammerApp.prototype, {
   disableAccel(err) {
     if (this.accelDisabled) return;
     this.accelDisabled = true;
-    this.log(`固件拒绝了硬件加速命令 (${err.message})，已自动切换为通用 SPI 路径（较慢但兼容）`);
+    this.log(`硬件加速不可用 (${err.message})，本次操作改用通用 SPI 路径（较慢但兼容）`);
   },
 
   /**
@@ -110,7 +110,31 @@ Object.assign(ProgrammerApp.prototype, {
     for (let s = addr; s < addr + len; s += 4096) {
       if (this.abortRequested) throw new Error('用户中止擦除');
       await this.driver.streamWrite([0x20, (s >>> 16) & 0xFF, (s >>> 8) & 0xFF, s & 0xFF], null, { wren: true });
-      await this.pollNorWip();
+      await this.pollNorWip(30000, { requireStart: true });
+    }
+  },
+
+  /**
+   * Read back an erased block.  Without this an erase that the chip never
+   * started still reports success (WIP simply never rises), which is how
+   * "擦除成功" could leave the array untouched.  Both ends of the block are
+   * probed so a skipped sector at either end is caught as well.
+   */
+  async readNorProbe(addr, count = 32) {
+    return this.driver.streamRead([0x03, (addr >>> 16) & 0xFF, (addr >>> 8) & 0xFF, addr & 0xFF], count);
+  },
+
+  async assertErased(addr, len) {
+    const spots = len > 64 ? [addr, addr + len - 32] : [addr];
+    for (const at of spots) {
+      const hex = (data) => Array.from(data.subarray(0, 8)).map(b => b.toString(16).padStart(2, '0')).join(' ');
+      let data = await this.readNorProbe(at);
+      if (data.every(b => b === 0xFF)) continue;
+      this.log(`擦除后 @0x${at.toString(16).padStart(6, '0')} 仍有非 FF 数据 (${hex(data)})，等芯片空闲后复查...`);
+      await this.pollNorWip(30000);
+      data = await this.readNorProbe(at);
+      if (data.every(b => b === 0xFF)) continue;
+      throw new Error(`擦除后数据非 FF @0x${at.toString(16).padStart(6, '0')} (${hex(data)} ...)`);
     }
   },
 
@@ -320,6 +344,7 @@ Object.assign(ProgrammerApp.prototype, {
       } else if (this.currentChip.type === 'SPI_NOR') {
         await this.applySpiConfig();
         const step = 262144; // 256 KiB per accelerated erase command
+        this.log(`擦除模式: 硬件加速=${useAccel ? 'ON (固件内循环)' : 'OFF (逐扇区 SPI)'}, 单次 ${this.formatByteSize(step)}`);
         if (useAccel) await this.preflightNorReady('加速擦除');
         for (let addr = 0; addr < total; addr += step) {
           if (this.abortRequested) throw new Error('用户中止擦除');
@@ -338,8 +363,10 @@ Object.assign(ProgrammerApp.prototype, {
           } else {
             await this.eraseRangeGeneric(addr, len);
           }
-          this.updateProgressTelemetry(addr + len, total, t0, len, performance.now() - tc, '加速擦除 NOR');
+          this.updateProgressTelemetry(addr + len, total, t0, len, performance.now() - tc, useAccel ? '加速擦除 NOR' : '擦除 NOR');
+          await this.assertErased(addr, len);
         }
+        this.log('每个 256 KiB 块擦除后都做了首尾回读校验；如需整片确认请再执行「空片检查」。');
       } else if (this.currentChip.type === 'SPI_NAND') {
         await this.applySpiConfig();
         // Unlock NAND block lock first (A0h = 0x00)

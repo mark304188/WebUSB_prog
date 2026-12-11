@@ -1,10 +1,10 @@
-import { CHIP_DATABASE } from '../chips.js?v=20261211d';
-import { detectLanguage } from '../i18n.js?v=20261211d';
-import { CH552HighSpeedDriver } from '../driver.js?v=20261211d';
+import { CHIP_DATABASE } from '../chips.js?v=20261211e';
+import { detectLanguage } from '../i18n.js?v=20261211e';
+import { CH552HighSpeedDriver } from '../driver.js?v=20261211e';
 
 // Web UI release version. Printed as the first console line so every copied
 // log identifies the build that produced it.
-export const APP_VERSION = '1.2';
+export const APP_VERSION = '1.3';
 
 // Main application controller. Behaviour is composed from the modules
 // under ./ (connection, chip, hex-editor, files, operations, status, ui).
@@ -231,6 +231,7 @@ export class ProgrammerApp {
       '满速读 NAND': 'Read NAND',
       '擦除 I2C': 'Erase I2C',
       '加速擦除 NOR': 'Erase NOR',
+      '擦除 NOR': 'Erase NOR',
       '块擦除 NAND': 'Erase NAND',
       '烧录 I2C': 'Program I2C',
       '满速写 NOR': 'Program NOR',
