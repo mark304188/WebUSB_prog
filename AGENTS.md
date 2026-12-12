@@ -2,6 +2,10 @@
 
 面向维护者与自动化编码代理。用户文档见 [README.md](./README.md)。
 
+上位机只实现协议的上位机一侧；编程器硬件与固件（含 `docs/protocol.md` 与命令行
+上位机 `host/`）在 [ch552-spi](https://github.com/mark304188/ch552-spi) 仓库，
+本地开发时通常检出在 `/home/aa/source/ch552_spi`（只读参考，不要修改）。
+
 ## 仓库结构
 
 ```text

@@ -4,6 +4,10 @@
 无需安装、无需后端，直接用 Chrome / Edge 打开即可烧录，所有资源使用相对路径，
 可部署到 Cloudflare Pages 或任意静态托管。
 
+本页面只实现上位机部分，对应的编程器硬件与固件是
+**[ch552-spi](https://github.com/mark304188/ch552-spi)**（CH552 USB-SPI 桥，
+含固件源码、协议文档与命令行上位机）。
+
 ![界面预览](./docs/cover.png)
 
 ## 功能
@@ -22,10 +26,15 @@
 
 | 项目 | 要求 |
 |---|---|
-| 编程器 | CH552 WebUSB，VID `0x1A86` / PID `0x5507` |
+| 编程器 | [ch552-spi](https://github.com/mark304188/ch552-spi) 的 CH552 USB-SPI 桥，VID `0x1A86` / PID `0x5507` |
+| 桥固件 | 协议 v1，固件 **v1.7**（当前测试版本）；缺少加速能力位时自动回退通用路径 |
 | 目标器件 | SPI NOR / SPI NAND / I2C 24Cxx |
 | 浏览器 | Chrome / Edge（支持 WebUSB） |
 | 运行环境 | HTTPS 或 `localhost`（WebUSB 安全上下文要求） |
+
+编程器的硬件设计、固件源码、协议说明（`docs/protocol.md`）与命令行上位机都在
+[ch552-spi](https://github.com/mark304188/ch552-spi) 仓库；本页面按该协议实现，
+不包含固件。
 
 > CH341A、serprog 与内置硬件仿真器已停用，相关入口和驱动代码保留在仓库中。
 
