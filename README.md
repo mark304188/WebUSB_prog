@@ -36,8 +36,6 @@
 [ch552-spi](https://github.com/mark304188/ch552-spi) 仓库；本页面按该协议实现，
 不包含固件。
 
-> CH341A、serprog 与内置硬件仿真器已停用，相关入口和驱动代码保留在仓库中。
-
 ## 使用
 
 1. 用 Chrome / Edge 打开页面（部署后的 HTTPS 地址或本地服务器）
@@ -82,8 +80,7 @@ Dediprog、Rockchip、MediaTek、OpenOCD、openFPGALoader、IMSProg、QEMU 与 Z
 本项目通过 `tools/import_spiflash.py` 导出其中的 JEDEC ID、容量、擦除几何与特性等
 静态元数据，生成 `assets/data/spiflash.json`，不包含上游源代码。
 
-CH341A 的 SPI 时序参考了 flashrom 与 WCH 官方示例，界面交互参考了 AsProgrammer。
-界面字体使用 Inter 与 JetBrains Mono，均为本地打包。
+界面交互参考了 AsProgrammer；界面字体使用 Inter 与 JetBrains Mono，均为本地打包。
 
 ## 许可证
 
