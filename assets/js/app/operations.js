@@ -121,6 +121,74 @@ Object.assign(ProgrammerApp.prototype, {
   },
 
   /**
+   * Wait for a long erase command without hammering the USB pipe: poll once,
+   * then back off geometrically.  pollNorWip() costs three transfers per
+   * round trip (~1.5 ms), which is 30+ extra round trips for a 400 ms block
+   * erase and would dominate the erase time.
+   */
+  async waitNorEraseDone(label, opts = {}) {
+    const { timeoutMs = 60000, firstMs = 100, maxStepMs = 250 } = opts;
+    const t0 = performance.now();
+    let step = firstMs;
+    let seen = false;
+    for (;;) {
+      await this.driver.setCs(0);
+      const rx = await this.driver.spiXfer([0x05, 0x00]);
+      await this.driver.setCs(1);
+      const sr = rx[1];
+      const elapsed = performance.now() - t0;
+      if ((sr & 0x01) === 0) {
+        if (!seen) {
+          if (elapsed > 500) {
+            throw new Error(`${label}未生效: WIP 未置位 (SR1=0x${sr.toString(16).padStart(2, '0')}, 写保护或命令被忽略)`);
+          }
+          await new Promise(r => setTimeout(r, firstMs));
+          continue;
+        }
+        return;
+      }
+      seen = true;
+      if (this.abortRequested) throw new Error(`用户中止${label}`);
+      if (elapsed > timeoutMs) {
+        throw new Error(`${label}超时 (${timeoutMs} ms, SR1=0x${sr.toString(16).padStart(2, '0')})`);
+      }
+      await new Promise(r => setTimeout(r, step));
+      step = Math.min(step * 2, maxStepMs);
+    }
+  },
+
+  /** Chip erase (C7h): one command for the whole die, tCE instead of 2048 x tSE. */
+  async chipEraseGeneric() {
+    await this.driver.streamWrite([0xC7], null, { wren: true });
+    await this.waitNorEraseDone('整片擦除', { firstMs: 250, maxStepMs: 1000, timeoutMs: 180000 });
+  },
+
+  /**
+   * Erase with 64 KiB block erase (D8h) where the range allows it: one block
+   * erase is ~2.5x faster than 16 sector erases on this class of chip.  The
+   * head/tail that is not block aligned stays sector-wise.
+   */
+  async eraseRangeBlockwise(addr, len) {
+    let at = addr;
+    let left = len;
+    const sector = async () => {
+      await this.driver.streamWrite([0x20, (at >>> 16) & 0xFF, (at >>> 8) & 0xFF, at & 0xFF], null, { wren: true });
+      await this.waitNorEraseDone('扇区擦除', { firstMs: 20, maxStepMs: 100, timeoutMs: 30000 });
+      at += 4096;
+      left -= 4096;
+    };
+    while (left > 0 && (at & 0xFFFF) !== 0) await sector();
+    while (left >= 65536) {
+      if (this.abortRequested) throw new Error('用户中止擦除');
+      await this.driver.streamWrite([0xD8, (at >>> 16) & 0xFF, (at >>> 8) & 0xFF, at & 0xFF], null, { wren: true });
+      await this.waitNorEraseDone('64 KiB 块擦除', { firstMs: 100, maxStepMs: 250, timeoutMs: 60000 });
+      at += 65536;
+      left -= 65536;
+    }
+    while (left > 0) await sector();
+  },
+
+  /**
    * Read back an erased block.  Without this an erase that the chip never
    * started still reports success (WIP simply never rises), which is how
    * "擦除成功" could leave the array untouched.  Both ends of the block are
@@ -332,7 +400,6 @@ Object.assign(ProgrammerApp.prototype, {
     this.resetCh341Stats();
     const t0 = performance.now();
     const total = this.mainBuffer.length;
-    let useAccel = this.canUseAccel();
 
     this.log(`开始擦除芯片 [${this.currentChip.name}]...`);
     try {
@@ -349,31 +416,54 @@ Object.assign(ProgrammerApp.prototype, {
         }
       } else if (this.currentChip.type === 'SPI_NOR') {
         await this.applySpiConfig();
-        const step = 262144; // 256 KiB per accelerated erase command
-        this.log(`擦除模式: 硬件加速=${useAccel ? 'ON (固件内循环)' : 'OFF (逐扇区 SPI)'}, 单次 ${this.formatByteSize(step)}`);
+        const step = 262144; // progress reporting granularity
+        const chipSize = Number(this.currentChip.size) || 0;
+        // Only erase the die when the whole array is requested: a chip erase
+        // ignores the range, so a partial request must stay block-wise.
+        const wholeChip = chipSize > 0 && total === chipSize && chipSize <= 16 * 1024 * 1024;
+        this.log(`擦除模式: ${wholeChip ? '整片 (C7h)' : '64 KiB 块 (D8h) + 扇区补齐'}, 单次 ${this.formatByteSize(step)}`);
         await this.ensureNorWritable('擦除');
-        if (useAccel) await this.preflightNorReady('加速擦除');
-        for (let addr = 0; addr < total; addr += step) {
-          if (this.abortRequested) throw new Error('用户中止擦除');
+        let erased = false;
+        if (wholeChip) {
           const tc = performance.now();
-          const len = Math.min(step, total - addr);
-          if (useAccel && addr < 16777216 && (len % 4096 === 0)) {
-            const ta = performance.now();
-            try {
-              await this.driver.norEraseAccel(addr, len);
-            } catch (err) {
-              await this.recoverAccelLink(`NOR 加速擦除失败 @0x${addr.toString(16).padStart(6, '0')}`, err, performance.now() - ta);
-              this.disableAccel(err);
-              useAccel = false;
-              await this.eraseRangeGeneric(addr, len);
-            }
-          } else {
-            await this.eraseRangeGeneric(addr, len);
+          try {
+            this.log('整片擦除中: WREN + C7h (芯片内部执行, 通常 10–60 s)...');
+            await this.chipEraseGeneric();
+            this.updateProgressTelemetry(total, total, t0, total, performance.now() - tc, '擦除 NOR');
+            erased = true;
+          } catch (err) {
+            this.log(`整片擦除未完成 (${err.message})，改用 64 KiB 分块擦除`);
           }
-          this.updateProgressTelemetry(addr + len, total, t0, len, performance.now() - tc, useAccel ? '加速擦除 NOR' : '擦除 NOR');
-          await this.assertErased(addr, len);
         }
-        this.log('每个 256 KiB 块擦除后都做了首尾回读校验；如需整片确认请再执行「空片检查」。');
+        if (!erased) {
+          for (let addr = 0; addr < total; addr += step) {
+            if (this.abortRequested) throw new Error('用户中止擦除');
+            const tc = performance.now();
+            const len = Math.min(step, total - addr);
+            try {
+              await this.eraseRangeBlockwise(addr, len);
+            } catch (err) {
+              this.log(`块擦除失败 (${err.message})，回退到固件扇区擦除`);
+              if (this.canUseAccel() && addr < 16777216) {
+                const ta = performance.now();
+                try {
+                  await this.driver.norEraseAccel(addr, len);
+                } catch (e2) {
+                  await this.recoverAccelLink(`NOR 加速擦除失败 @0x${addr.toString(16).padStart(6, '0')}`, e2, performance.now() - ta);
+                  this.disableAccel(e2);
+                  await this.eraseRangeGeneric(addr, len);
+                }
+              } else {
+                await this.eraseRangeGeneric(addr, len);
+              }
+            }
+            this.updateProgressTelemetry(addr + len, total, t0, len, performance.now() - tc, '擦除 NOR');
+            await this.assertErased(addr, len);
+          }
+        } else {
+          await this.assertErased(0, total);
+        }
+        this.log('擦除后已回读校验 (块首尾)；如需整片确认请再执行「空片检查」。');
       } else if (this.currentChip.type === 'SPI_NAND') {
         await this.applySpiConfig();
         // Unlock NAND block lock first (A0h = 0x00)

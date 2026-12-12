@@ -1,4 +1,4 @@
-import { ProgrammerApp } from './core.js?v=20261211f';
+import { ProgrammerApp } from './core.js?v=20261211i';
 
 // Status registers, write protection and GPIO helpers.
 Object.assign(ProgrammerApp.prototype, {
@@ -21,8 +21,14 @@ Object.assign(ProgrammerApp.prototype, {
       await this.driver.setCs(1);
       const elapsed = performance.now() - t0;
       if ((rx[1] & 0x01) === 0) {
-        if (requireStart && !sawBusy && elapsed > 500) {
-          throw new Error(`命令未生效: 500 ms 内 WIP 未置位 (SR1=0x${rx[1].toString(16).padStart(2, '0')}, 写保护或 WREN 未生效)`);
+        if (requireStart && !sawBusy) {
+          // Never seen it busy yet: keep looking, because a command the chip
+          // ignored also reads WIP=0 - right away.
+          if (elapsed > 500) {
+            throw new Error(`命令未生效: 500 ms 内 WIP 未置位 (SR1=0x${rx[1].toString(16).padStart(2, '0')}, 写保护或 WREN 未生效)`);
+          }
+          await new Promise(r => setTimeout(r, 20));
+          continue;
         }
         return;
       }
