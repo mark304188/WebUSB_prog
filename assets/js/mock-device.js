@@ -1,4 +1,4 @@
-import { CH552_CONST } from './constants.js?v=20261211f';
+import { CH552_CONST } from './constants.js?v=20261211i';
 
 // Virtual CH552 bridge with a realistic USB throughput model.
 export class HighSpeedMockCH552Device {
@@ -31,6 +31,7 @@ export class HighSpeedMockCH552Device {
 
     this.nandFeatures = { 0xA0: 0x00, 0xB0: 0x10, 0xC0: 0x00 };
     this.norStatusReg1 = 0x00;
+    this.norBusyUntil = 0;
     this.norStatusReg2 = 0x02;
     this.norStatusReg3 = 0x60;
 
@@ -87,29 +88,39 @@ export class HighSpeedMockCH552Device {
   }
 
   async transferOut(endpointNumber, data) {
-    const frame = new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength || data.length);
-    this.ep3Count = (this.ep3Count + Math.ceil(frame.length / 64)) & 0xFF;
+    const buf = new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength || data.length);
+    this.ep3Count = (this.ep3Count + Math.max(1, Math.ceil(buf.length / 64))) & 0xFF;
     this.tick = (this.tick + 11) & 0xFFFF;
 
-    // If receiving raw bulk stream data (supports 64B up to 256KB single call!)
-    if (this.pendingOutStream) {
-      const st = this.pendingOutStream;
-      const copyLen = Math.min(frame.length, st.remaining);
-      st.buffer.set(frame.subarray(0, copyLen), st.offset);
-      st.offset += copyLen;
-      st.remaining -= copyLen;
+    // USB delivers a transfer as wMaxPacketSize packets, so a command frame
+    // and the start of its data phase can share one transferOut() call (see
+    // driver.sendCmdFrameWithData).  Walk the buffer packet by packet.
+    for (let off = 0; off < buf.length; off += 64) {
+      const pkt = buf.subarray(off, Math.min(off + 64, buf.length));
+      if (this.pendingOutStream) {
+        const st = this.pendingOutStream;
+        const copyLen = Math.min(pkt.length, st.remaining);
+        st.buffer.set(pkt.subarray(0, copyLen), st.offset);
+        st.offset += copyLen;
+        st.remaining -= copyLen;
 
-      // Simulate hardware programming speed (~295 KiB/s for NOR, ~493 KiB/s for NAND)
-      const targetSpeed = st.type === 'NAND_PROGRAM' ? 493 : (st.type === 'I2C_WRITE' ? 120 : 295);
-      await this.simulateBusDelay(copyLen, targetSpeed);
+        // Simulate hardware programming speed (~295 KiB/s for NOR, ~493 KiB/s for NAND)
+        const targetSpeed = st.type === 'NAND_PROGRAM' ? 493 : (st.type === 'I2C_WRITE' ? 120 : 295);
+        await this.simulateBusDelay(pkt.length, targetSpeed);
 
-      if (st.remaining <= 0) {
-        this.completePendingOutStream(st);
-        this.pendingOutStream = null;
+        if (st.remaining <= 0) {
+          this.completePendingOutStream(st);
+          this.pendingOutStream = null;
+        }
+      } else {
+        await this.processOutFrame(pkt);
       }
-      return { status: 'ok', bytesWritten: frame.length };
     }
 
+    return { status: 'ok', bytesWritten: buf.length };
+  }
+
+  async processOutFrame(frame) {
     const cmd = frame[0];
     const len = frame[1] || 0;
     const payload = frame.subarray(2, 2 + len);
@@ -329,8 +340,6 @@ export class HighSpeedMockCH552Device {
         this.appendInBytes([CH552_CONST.ST_UNKNOWN]);
         break;
     }
-
-    return { status: 'ok', bytesWritten: frame.length };
   }
 
   completePendingOutStream(st) {
@@ -373,14 +382,25 @@ export class HighSpeedMockCH552Device {
       this.nandFeatures[bytes[1]] = bytes[2];
     } else if (op === 0x01 && bytes.length >= 2) {
       this.norStatusReg1 = bytes[1];
+    } else if (op === 0xC7) {
+      // chip erase
+      this.norMem.fill(0xFF);
+      this.norBusyUntil = Date.now() + 60;
     } else if (op === 0x20 && bytes.length >= 4) {
-      const addr = (bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
-      this.norMem.fill(0xFF, addr % this.norMem.length, (addr % this.norMem.length) + 4096);
+      const addr = ((bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) % this.norMem.length;
+      this.norMem.fill(0xFF, addr, addr + 4096);
+      this.norBusyUntil = Date.now() + 20;
     } else if (op === 0xD8 && bytes.length >= 4) {
-      const pageAddr = (bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
-      const stride = this.nandCfg.page + this.nandCfg.oob;
-      const start = (pageAddr * stride) % this.nandMem.length;
-      this.nandMem.fill(0xFF, start, Math.min(this.nandMem.length, start + 64 * stride));
+      const addr = (bytes[1] << 16) | (bytes[2] << 8) | bytes[3];
+      if (globalThis.app && globalThis.app.currentChip.type === 'SPI_NAND') {
+        const stride = this.nandCfg.page + this.nandCfg.oob;
+        const start = (addr * stride) % this.nandMem.length;
+        this.nandMem.fill(0xFF, start, Math.min(this.nandMem.length, start + 64 * stride));
+      } else {
+        const at = addr % this.norMem.length;
+        this.norMem.fill(0xFF, at, Math.min(this.norMem.length, at + 65536));
+        this.norBusyUntil = Date.now() + 40;
+      }
     }
   }
 
@@ -400,7 +420,8 @@ export class HighSpeedMockCH552Device {
         }
       }
     } else if (op === 0x05) {
-      if (rx.length >= 2) rx[1] = this.norStatusReg1 & 0xFE;
+      const busy = Date.now() < (this.norBusyUntil || 0) ? 0x01 : 0x00;
+      if (rx.length >= 2) rx[1] = (this.norStatusReg1 & 0xFE) | busy;
     } else if (op === 0x35) {
       if (rx.length >= 2) rx[1] = this.norStatusReg2;
     } else if (op === 0x15) {

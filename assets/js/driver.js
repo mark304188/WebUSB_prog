@@ -1,6 +1,6 @@
-import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261211f';
+import { CH552_CONST, STATUS_NAMES } from './constants.js?v=20261211i';
 // Hardware simulator (mock) is disabled; uncomment together with connectMock().
-// import { HighSpeedMockCH552Device } from './mock-device.js?v=20261211f';
+// import { HighSpeedMockCH552Device } from './mock-device.js?v=20261211i';
 
 // High-speed pipelined CH552 WebUSB driver.
 export class CH552HighSpeedDriver {
@@ -429,6 +429,53 @@ export class CH552HighSpeedDriver {
   }
 
   // 4.13 Hardware Accelerated NOR Program (0x23) -> 4B [status, done24_le]
+  /**
+   * Command frame + data phase in one continuous transfer.
+   *
+   * The frame is padded to a full 64-byte packet so the data starts on a
+   * packet boundary (a short frame would swallow the first 56 data bytes),
+   * and padding is ignored by the dispatcher because the header carries the
+   * real payload length.  Sending both in the same transfer leaves no JS/IPC
+   * gap at all: the bridge gives a streaming command up as ST_TIMEOUT after
+   * ~130 ms without an OUT packet, which a split frame/data pair can hit on a
+   * busy host.
+   */
+  async sendCmdFrameWithData(cmd, payload, dataBytes, chunkSize = 16384) {
+    if (!this.device) throw new Error('设备未连接');
+    const frame = new Uint8Array(64);
+    frame[0] = cmd;
+    frame[1] = payload.length;
+    frame.set(payload, 2);
+    this.logPacket('OUT', 'EP3(0x03)', frame.subarray(0, 2 + payload.length), `CMD(0x${cmd.toString(16)})+DATA [merged]`, false);
+
+    const total = dataBytes.length;
+    const first = Math.min(chunkSize, total);
+    const head = new Uint8Array(64 + first);
+    head.set(frame, 0);
+    head.set(dataBytes.subarray(0, first), 64);
+    const t0 = performance.now();
+    let off = first;
+    const stats = { size: total, chunks: 0, headerGapMs: 0, maxGapMs: 0, totalMs: 0 };
+    let last = t0;
+    const send = async (bytes) => {
+      await this.device.transferOut(CH552_CONST.EP_OUT, bytes);
+      const now = performance.now();
+      stats.chunks++;
+      stats.maxGapMs = Math.max(stats.maxGapMs, now - last);
+      last = now;
+    };
+    await send(head);
+    const step = Math.min(chunkSize, 65536);
+    while (off < total) {
+      const end = Math.min(off + step, total);
+      await send(dataBytes.subarray(off, end));
+      off = end;
+    }
+    stats.totalMs = performance.now() - t0;
+    this.lastBulkStats = stats;
+    this.logPacket('OUT', 'EP3(0x03)', dataBytes.subarray(0, Math.min(32, total)), `[merged ${total}B]`, true);
+  }
+
   async norProgramAccel(addr, dataBytes) {
     const len = dataBytes.length;
     const payload = [
@@ -443,17 +490,25 @@ export class CH552HighSpeedDriver {
     const reply = this.readSmallReply(4, 'NOR_PROGRAM_REPLY');
     reply.catch(() => { /* awaited below */ });
     try {
-      await this.sendCmdFrame(CH552_CONST.CMD_NOR_PROGRAM, payload, `CMD_NOR_PROGRAM(0x${addr.toString(16)}, ${len}B)`);
-      // 16 KiB chunks, matching host/speedtest.py's fw engine.
-      await this.sendLargeBulkOut(dataBytes, 'NOR_PROGRAM_BURST', 16384);
+      // Frame and data in one transfer: 16 KiB data chunks, like
+      // host/speedtest.py's fw engine, but with no host-side gap.
+      await this.sendCmdFrameWithData(CH552_CONST.CMD_NOR_PROGRAM, payload, dataBytes, 16384);
     } catch (err) {
       await reply.catch(() => { /* keep the IN stream aligned */ });
       throw err;
     }
     const r = await reply;
     const done = r[1] | (r[2] << 8) | (r[3] << 16);
-    if (r[0] !== 0) throw new Error(`NOR 加速写入失败 (完成 ${done}B): ${STATUS_NAMES[r[0]]}`);
-    if (done !== len) throw new Error(`NOR 加速写入完成字节数不符 (${done}/${len})`);
+    // Keep the burst statistics with the error: the caller logs them, and by
+    // then a later bulk transfer (the fallback's page writes) would have
+    // overwritten them.
+    const fail = (msg) => {
+      const e = new Error(msg);
+      e.bulkStats = this.lastBulkStats;
+      return e;
+    };
+    if (r[0] !== 0) throw fail(`NOR 加速写入失败 (完成 ${done}B): ${STATUS_NAMES[r[0]]}`);
+    if (done !== len) throw fail(`NOR 加速写入完成字节数不符 (${done}/${len})`);
     return done;
   }
 

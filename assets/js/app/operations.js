@@ -1,6 +1,6 @@
-import { ProgrammerApp } from './core.js?v=20261211f';
-import { CHIP_DATABASE } from '../chips.js?v=20261211f';
-import { CH552_CONST } from '../constants.js?v=20261211f';
+import { ProgrammerApp } from './core.js?v=20261211i';
+import { CHIP_DATABASE } from '../chips.js?v=20261211i';
+import { CH552_CONST } from '../constants.js?v=20261211i';
 
 // High-level read / write / erase / verify / benchmark flows.
 Object.assign(ProgrammerApp.prototype, {
@@ -50,7 +50,7 @@ Object.assign(ProgrammerApp.prototype, {
         `OUT=${s.outCount}, IN=${s.inCount}, tick=${s.tick}`);
     };
     try { dump('(失败时)', await this.driver.readDiagSample()); } catch (e) {}
-    const bulk = this.driver.lastBulkStats;
+    const bulk = err.bulkStats || this.driver.lastBulkStats;
     if (bulk) {
       this.log(`数据阶段: ${bulk.size} B / ${bulk.chunks} 块, 命令帧→首块 ${bulk.headerGapMs.toFixed(1)} ms, ` +
         `最大块间隔 ${bulk.maxGapMs.toFixed(1)} ms, 总耗时 ${bulk.totalMs.toFixed(0)} ms`);
@@ -85,6 +85,29 @@ Object.assign(ProgrammerApp.prototype, {
       return true;
     } catch (e) {
       this.log(`${label}前检查: ${e.message}`);
+      return false;
+    }
+  },
+
+  /**
+   * One small accelerated burst before committing the whole image to it: an
+   * accelerator that the bridge or the chip refuses (ST_ERR / ST_BUSY /
+   * ST_TIMEOUT, or a short done count) costs ~50 ms here instead of a
+   * half-finished full-size operation, and the log still shows the real
+   * status while the pipes are clean (afterwards it is overwritten by the
+   * replies of the mis-parsed leftover data).
+   *
+   * The probe programs the first 4 KiB of the image itself, so there is
+   * nothing to erase or restore - the write loop rewrites that range anyway.
+   */
+  async accelSelfTest(addr, data) {
+    const t0 = performance.now();
+    try {
+      const done = await this.driver.norProgramAccel(addr, data);
+      this.log(`NOR 加速自检通过: ${done} B, ${(performance.now() - t0).toFixed(0)} ms`);
+      return true;
+    } catch (err) {
+      await this.recoverAccelLink(`NOR 加速自检失败 @0x${addr.toString(16).padStart(6, '0')}`, err, performance.now() - t0);
       return false;
     }
   },
@@ -417,7 +440,15 @@ Object.assign(ProgrammerApp.prototype, {
       } else if (this.currentChip.type === 'SPI_NOR') {
         await this.applySpiConfig();
         await this.ensureNorWritable('写入');
-        if (useAccel) await this.preflightNorReady('加速写入');
+        if (useAccel) {
+          const probeLen = Math.min(4096, total);
+          if (!(await this.accelSelfTest(0, this.mainBuffer.subarray(0, probeLen)))) {
+            this.disableAccel(new Error('加速自检未通过 (写入或回读不一致)'));
+            useAccel = false;
+          } else {
+            await this.preflightNorReady('加速写入');
+          }
+        }
         for (let addr = 0; addr < total; addr += writeBurstSize) {
           if (this.abortRequested) throw new Error('用户中止写入');
           const tc = performance.now();
