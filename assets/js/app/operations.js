@@ -1,6 +1,6 @@
-import { ProgrammerApp } from './core.js?v=20261213e';
-import { CHIP_DATABASE } from '../chips.js?v=20261213e';
-import { CH552_CONST } from '../constants.js?v=20261213e';
+import { ProgrammerApp } from './core.js?v=20261213g';
+import { CHIP_DATABASE } from '../chips.js?v=20261213g';
+import { CH552_CONST } from '../constants.js?v=20261213g';
 
 // High-level read / write / erase / verify / benchmark flows.
 Object.assign(ProgrammerApp.prototype, {
@@ -513,6 +513,7 @@ Object.assign(ProgrammerApp.prototype, {
         let firstAccel = true;
         let lastCmdEnd = 0;
         let pagePaced = false;
+        let refused = 0;
         for (let a = 0; a < total;) {
           if (this.abortRequested) throw new Error('用户中止写入');
           const step = Math.min(accelLoop ? burst : writeBurstSize, total - a);
@@ -522,7 +523,7 @@ Object.assign(ProgrammerApp.prototype, {
               // earlyReply: capture the command's real 4-byte reply before any
               // mis-parsed data packet can replace it - `done` is what makes a
               // page-level refusal resumable.
-              const diagnosing = a < 65536;
+              const diagnosing = this.debugEnabled() && a < 65536;
               // Data is handed over in 4 KiB pieces (fast) until the part
               // shows it cannot take pages that quickly; from then on one page
               // (256 B) per USB round trip paces it to ~1.2 ms/page, which is
@@ -552,7 +553,8 @@ Object.assign(ProgrammerApp.prototype, {
                   pagePaced = true;
                   this.log('该芯片在连续页编程下拒收一页 → 之后改为每页一次数据投递（约 1.2 ms/页，与参考上位机同量级）');
                 }
-                if (++misses <= 8) {
+                refused++;
+                if (this.debugEnabled() && misses <= 8) {
                   this.log(`0x${a.toString(16).padStart(6, '0')} 写入 ${done} B 后芯片拒收一页，从 0x${(a + done).toString(16).padStart(6, '0')} 续写 (${misses})`);
                 }
                 a += done;
@@ -568,10 +570,10 @@ Object.assign(ProgrammerApp.prototype, {
                 }
                 continue;
               }
-              if (err.reply) this.log(`加速命令原始回复: [${err.reply}]`);
+              if (this.debugEnabled() && err.reply) this.log(`加速命令原始回复: [${err.reply}]`);
               await this.recoverAccelLink(`NOR 加速写入失败 (完成 ${done}B)`, err, performance.now() - tc);
               if (++misses <= 3) {
-                this.log(`该命令未写入任何数据，20 ms 后重试 (${misses}/3)`);
+                if (this.debugEnabled()) this.log(`该命令未写入任何数据，20 ms 后重试 (${misses}/3)`);
                 await new Promise(r => setTimeout(r, 20));
                 continue;
               }
@@ -583,6 +585,9 @@ Object.assign(ProgrammerApp.prototype, {
           await this.programBurstGeneric(a, this.mainBuffer.subarray(a, a + step));
           this.updateProgressTelemetry(a + step, total, t0, step, performance.now() - tc, '满速写 NOR');
           a += step;
+        }
+        if (refused && !this.debugEnabled()) {
+          this.log(`加速写入完成: 芯片共拒收 ${refused} 次页编程，已自动按页节流（开启「详细调试日志」可看逐条记录）`);
         }
       } else if (this.currentChip.type === 'SPI_NAND') {
         await this.applySpiConfig();

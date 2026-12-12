@@ -1,4 +1,4 @@
-import { ProgrammerApp } from './core.js?v=20261213e';
+import { ProgrammerApp } from './core.js?v=20261213g';
 
 // File load/save, buffer fill and Intel HEX parsing.
 Object.assign(ProgrammerApp.prototype, {

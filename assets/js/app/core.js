@@ -1,6 +1,6 @@
-import { CHIP_DATABASE } from '../chips.js?v=20261213e';
-import { detectLanguage } from '../i18n.js?v=20261213e';
-import { CH552HighSpeedDriver } from '../driver.js?v=20261213e';
+import { CHIP_DATABASE } from '../chips.js?v=20261213g';
+import { detectLanguage } from '../i18n.js?v=20261213g';
+import { CH552HighSpeedDriver } from '../driver.js?v=20261213g';
 
 // Web UI release version. Printed as the first console line so every copied
 // log identifies the build that produced it.
@@ -201,6 +201,11 @@ export class ProgrammerApp {
     if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(bytes % 1048576 === 0 ? 0 : 1)} MB`;
     if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
     return `${bytes} B`;
+  }
+
+  /** Verbose accelerator trace; off unless the USB debug panel enables it. */
+  debugEnabled() {
+    return document.getElementById('chkDebugTrace')?.checked === true;
   }
 
   getPipelineConfig() {
