@@ -1,6 +1,6 @@
-import { ProgrammerApp } from './core.js?v=20261211i';
-import { CHIP_DATABASE } from '../chips.js?v=20261211i';
-import { CH552_CONST } from '../constants.js?v=20261211i';
+import { ProgrammerApp } from './core.js?v=20261213e';
+import { CHIP_DATABASE } from '../chips.js?v=20261213e';
+import { CH552_CONST } from '../constants.js?v=20261213e';
 
 // High-level read / write / erase / verify / benchmark flows.
 Object.assign(ProgrammerApp.prototype, {
@@ -70,47 +70,7 @@ Object.assign(ProgrammerApp.prototype, {
     }
   },
 
-  /**
-   * Never start an accelerated program burst while the flash is still busy:
-   * a WREN/PP issued then is ignored and the firmware reports the page as
-   * "never started".
-   */
-  async preflightNorReady(label) {
-    try {
-      await this.pollNorWip(10000);
-      // Pre-set the write-enable latch.  WEL survives until the next
-      // program/erase completes, so a WREN pulse that the chip does not
-      // latch still leaves the first accelerated page enabled.
-      await this.driver.streamWrite([0x06], null);
-      return true;
-    } catch (e) {
-      this.log(`${label}前检查: ${e.message}`);
-      return false;
-    }
-  },
 
-  /**
-   * One small accelerated burst before committing the whole image to it: an
-   * accelerator that the bridge or the chip refuses (ST_ERR / ST_BUSY /
-   * ST_TIMEOUT, or a short done count) costs ~50 ms here instead of a
-   * half-finished full-size operation, and the log still shows the real
-   * status while the pipes are clean (afterwards it is overwritten by the
-   * replies of the mis-parsed leftover data).
-   *
-   * The probe programs the first 4 KiB of the image itself, so there is
-   * nothing to erase or restore - the write loop rewrites that range anyway.
-   */
-  async accelSelfTest(addr, data) {
-    const t0 = performance.now();
-    try {
-      const done = await this.driver.norProgramAccel(addr, data);
-      this.log(`NOR 加速自检通过: ${done} B, ${(performance.now() - t0).toFixed(0)} ms`);
-      return true;
-    } catch (err) {
-      await this.recoverAccelLink(`NOR 加速自检失败 @0x${addr.toString(16).padStart(6, '0')}`, err, performance.now() - t0);
-      return false;
-    }
-  },
 
   async eraseRangeGeneric(addr, len) {
     for (let s = addr; s < addr + len; s += 4096) {
@@ -157,12 +117,6 @@ Object.assign(ProgrammerApp.prototype, {
     }
   },
 
-  /** Chip erase (C7h): one command for the whole die, tCE instead of 2048 x tSE. */
-  async chipEraseGeneric() {
-    await this.driver.streamWrite([0xC7], null, { wren: true });
-    await this.waitNorEraseDone('整片擦除', { firstMs: 250, maxStepMs: 1000, timeoutMs: 180000 });
-  },
-
   /**
    * Erase with 64 KiB block erase (D8h) where the range allows it: one block
    * erase is ~2.5x faster than 16 sector erases on this class of chip.  The
@@ -173,7 +127,7 @@ Object.assign(ProgrammerApp.prototype, {
     let left = len;
     const sector = async () => {
       await this.driver.streamWrite([0x20, (at >>> 16) & 0xFF, (at >>> 8) & 0xFF, at & 0xFF], null, { wren: true });
-      await this.waitNorEraseDone('扇区擦除', { firstMs: 20, maxStepMs: 100, timeoutMs: 30000 });
+      await this.waitNorEraseDone('扇区擦除', { firstMs: 10, maxStepMs: 25, timeoutMs: 30000 });
       at += 4096;
       left -= 4096;
     };
@@ -181,7 +135,9 @@ Object.assign(ProgrammerApp.prototype, {
     while (left >= 65536) {
       if (this.abortRequested) throw new Error('用户中止擦除');
       await this.driver.streamWrite([0xD8, (at >>> 16) & 0xFF, (at >>> 8) & 0xFF, at & 0xFF], null, { wren: true });
-      await this.waitNorEraseDone('64 KiB 块擦除', { firstMs: 100, maxStepMs: 250, timeoutMs: 60000 });
+      // Poll tightly: a poll costs ~1.5 ms, while backing off too far adds
+      // its own delay to every one of the 128 blocks of a full erase.
+      await this.waitNorEraseDone('64 KiB 块擦除', { firstMs: 25, maxStepMs: 50, timeoutMs: 60000 });
       at += 65536;
       left -= 65536;
     }
@@ -219,6 +175,44 @@ Object.assign(ProgrammerApp.prototype, {
       const pageSlice = slice.subarray(pOff, Math.min(pOff + 256, slice.length));
       await this.driver.streamWrite([0x02, (curAddr >>> 16) & 0xFF, (curAddr >>> 8) & 0xFF, curAddr & 0xFF], pageSlice, { wren: true });
       await this.pollNorWip();
+    }
+  },
+
+  /**
+   * Erase [0,total) on a SPI NOR chip: 64 KiB block erase (D8h) with 4 KiB
+   * sectors for the head/tail, which is what the reference tools do for this
+   * class of chip (~350 ms per 64 KiB block instead of 16 x ~66 ms sectors).
+   * If a block erase never starts, fall back to the firmware's own sector
+   * erase, then to plain per-sector SPI writes.
+   */
+  async eraseNorRange(total, onBlock = null) {
+    await this.applySpiConfig();
+    await this.ensureNorWritable('擦除');
+    const step = 262144;
+    let accelEraseOk = this.canUseAccel();
+    this.log(`擦除模式: 64 KiB 块 (D8h) + 扇区补齐, 单次 ${this.formatByteSize(step)}`);
+    for (let addr = 0; addr < total; addr += step) {
+      if (this.abortRequested) throw new Error('用户中止擦除');
+      const len = Math.min(step, total - addr);
+      const tc = performance.now();
+      try {
+        await this.eraseRangeBlockwise(addr, len);
+      } catch (err) {
+        this.log(`块擦除失败 @0x${addr.toString(16).padStart(6, '0')} (${err.message})，回退到固件扇区擦除`);
+        if (accelEraseOk && addr < 16777216) {
+          try {
+            await this.driver.norEraseAccel(addr, len);
+          } catch (e2) {
+            this.log(`固件扇区擦除也不可用 (${e2.message})，改用纯逐扇区擦除`);
+            accelEraseOk = false;
+            await this.eraseRangeGeneric(addr, len);
+          }
+        } else {
+          await this.eraseRangeGeneric(addr, len);
+        }
+      }
+      await this.assertErased(addr, len);
+      if (onBlock) onBlock(addr, len, performance.now() - tc);
     }
   },
 
@@ -415,54 +409,9 @@ Object.assign(ProgrammerApp.prototype, {
           this.updateProgressTelemetry(addr + slice.length, total, t0, slice.length, performance.now() - tc, '擦除 I2C');
         }
       } else if (this.currentChip.type === 'SPI_NOR') {
-        await this.applySpiConfig();
-        const step = 262144; // progress reporting granularity
-        const chipSize = Number(this.currentChip.size) || 0;
-        // Only erase the die when the whole array is requested: a chip erase
-        // ignores the range, so a partial request must stay block-wise.
-        const wholeChip = chipSize > 0 && total === chipSize && chipSize <= 16 * 1024 * 1024;
-        this.log(`擦除模式: ${wholeChip ? '整片 (C7h)' : '64 KiB 块 (D8h) + 扇区补齐'}, 单次 ${this.formatByteSize(step)}`);
-        await this.ensureNorWritable('擦除');
-        let erased = false;
-        if (wholeChip) {
-          const tc = performance.now();
-          try {
-            this.log('整片擦除中: WREN + C7h (芯片内部执行, 通常 10–60 s)...');
-            await this.chipEraseGeneric();
-            this.updateProgressTelemetry(total, total, t0, total, performance.now() - tc, '擦除 NOR');
-            erased = true;
-          } catch (err) {
-            this.log(`整片擦除未完成 (${err.message})，改用 64 KiB 分块擦除`);
-          }
-        }
-        if (!erased) {
-          for (let addr = 0; addr < total; addr += step) {
-            if (this.abortRequested) throw new Error('用户中止擦除');
-            const tc = performance.now();
-            const len = Math.min(step, total - addr);
-            try {
-              await this.eraseRangeBlockwise(addr, len);
-            } catch (err) {
-              this.log(`块擦除失败 (${err.message})，回退到固件扇区擦除`);
-              if (this.canUseAccel() && addr < 16777216) {
-                const ta = performance.now();
-                try {
-                  await this.driver.norEraseAccel(addr, len);
-                } catch (e2) {
-                  await this.recoverAccelLink(`NOR 加速擦除失败 @0x${addr.toString(16).padStart(6, '0')}`, e2, performance.now() - ta);
-                  this.disableAccel(e2);
-                  await this.eraseRangeGeneric(addr, len);
-                }
-              } else {
-                await this.eraseRangeGeneric(addr, len);
-              }
-            }
-            this.updateProgressTelemetry(addr + len, total, t0, len, performance.now() - tc, '擦除 NOR');
-            await this.assertErased(addr, len);
-          }
-        } else {
-          await this.assertErased(0, total);
-        }
+        await this.eraseNorRange(total, (addr, len, ms) => {
+          this.updateProgressTelemetry(addr + len, total, t0, len, ms, '擦除 NOR');
+        });
         this.log('擦除后已回读校验 (块首尾)；如需整片确认请再执行「空片检查」。');
       } else if (this.currentChip.type === 'SPI_NAND') {
         await this.applySpiConfig();
@@ -504,6 +453,14 @@ Object.assign(ProgrammerApp.prototype, {
       if (this.abortRequested) return;
     }
 
+    // A failure during an earlier operation must not silently downgrade a
+    // later write; give the accelerator another chance (it is asked to do one
+    // command, and an abort is detected within a few ms).
+    if (this.accelDisabled && document.getElementById('chkUseHwAccel')?.checked) {
+      this.log('上次操作中加速路径失败过，本次写入重新尝试加速');
+      this.accelDisabled = false;
+    }
+
     // Evaluate after the (optional) erase: it may have disabled acceleration.
     let useAccel = this.canUseAccel();
 
@@ -530,33 +487,102 @@ Object.assign(ProgrammerApp.prototype, {
       } else if (this.currentChip.type === 'SPI_NOR') {
         await this.applySpiConfig();
         await this.ensureNorWritable('写入');
-        if (useAccel) {
-          const probeLen = Math.min(4096, total);
-          if (!(await this.accelSelfTest(0, this.mainBuffer.subarray(0, probeLen)))) {
-            this.disableAccel(new Error('加速自检未通过 (写入或回读不一致)'));
-            useAccel = false;
-          } else {
-            await this.preflightNorReady('加速写入');
-          }
+
+        const use4B = this.getStorageOptions().use4ByteAddress;
+        // One accelerator command per 64 KiB of image (ufprog's
+        // UFSNOR_WRITE_GRANULARITY) with 4 KiB data transfers (ufprog's
+        // CH552_ACCEL_CHUNK_SIZE).  A large URB stalls on some hosts and then
+        // expires before the bridge has drained it - that is what made an
+        // 8 MiB write fail on Windows in ufprog too; a 4 KiB transfer still
+        // completes at ~1 KiB/s of link throughput, so the burst never starves.
+        const pageSize = this.currentChip.page || 256;
+        const accelCapable = useAccel && total > 0 && total <= 0x1000000 && !use4B;
+        // Burst size is the command length handed to the bridge.  4 KiB keeps
+        // one command per 16 pages: the per-page mode that worked on the
+        // marginal part was 256 B, and a 64 KiB command was refused right at
+        // its first page, so the length itself is the variable to pin down.
+        const burst = Math.min(writeBurstSize, 4096);
+        let accelLoop = accelCapable;
+        let misses = 0;
+        if (accelCapable) {
+          this.log(`加速写入: 每 ${this.formatByteSize(burst)} 一条 CMD_NOR_PROGRAM, 数据 4 KiB 一块 (芯片若拒收则自动改为每页 ${pageSize} B 投递)`);
+        } else if (useAccel) {
+          this.log(`镜像 ${this.formatByteSize(total)} 超出加速命令的 24 位地址范围或需要 4 字节寻址，改用通用路径`);
         }
-        for (let addr = 0; addr < total; addr += writeBurstSize) {
+
+        let firstAccel = true;
+        let lastCmdEnd = 0;
+        let pagePaced = false;
+        for (let a = 0; a < total;) {
           if (this.abortRequested) throw new Error('用户中止写入');
+          const step = Math.min(accelLoop ? burst : writeBurstSize, total - a);
           const tc = performance.now();
-          const slice = this.mainBuffer.subarray(addr, Math.min(addr + writeBurstSize, total));
-          if (useAccel && addr < 16777216) {
-            const ta = performance.now();
+          if (accelLoop) {
             try {
-              await this.driver.norProgramAccel(addr, slice);
+              // earlyReply: capture the command's real 4-byte reply before any
+              // mis-parsed data packet can replace it - `done` is what makes a
+              // page-level refusal resumable.
+              const diagnosing = a < 65536;
+              // Data is handed over in 4 KiB pieces (fast) until the part
+              // shows it cannot take pages that quickly; from then on one page
+              // (256 B) per USB round trip paces it to ~1.2 ms/page, which is
+              // the range both reference hosts run at.  Nothing here is keyed
+              // on a chip model - it reacts to what the part does.
+              const opts = { depth: 1, earlyReply: true, chunkSize: pagePaced ? pageSize : 4096 };
+              if (diagnosing) {
+                const gap = lastCmdEnd ? (performance.now() - lastCmdEnd) : 0;
+                this.log(`  加速 @0x${a.toString(16).padStart(6, '0')}: 距上一条命令 ${gap.toFixed(1)} ms`);
+                opts.trace = (m) => this.log(`  加速 @0x${a.toString(16).padStart(6, '0')}: ${m}`);
+              }
+              firstAccel = false;
+              await this.driver.norProgramAccel(a, this.mainBuffer.subarray(a, a + step), null, opts);
+              misses = 0;
+              lastCmdEnd = performance.now();
+              this.updateProgressTelemetry(a + step, total, t0, step, performance.now() - tc, '满速写 NOR');
+              a += step;
+              continue;
             } catch (err) {
-              await this.recoverAccelLink(`NOR 加速写入失败 @0x${addr.toString(16).padStart(6, '0')}`, err, performance.now() - ta);
+              const done = Number(err.done) || 0;
+              if (done > 0 && done < step) {
+                // The part refused one page inside this command, but the pages
+                // before it are written: resume right after them.  This adapts
+                // to how many pages a part tolerates without any per-chip rule
+                // - a part that never refuses simply keeps full bursts.
+                if (!pagePaced) {
+                  pagePaced = true;
+                  this.log('该芯片在连续页编程下拒收一页 → 之后改为每页一次数据投递（约 1.2 ms/页，与参考上位机同量级）');
+                }
+                if (++misses <= 8) {
+                  this.log(`0x${a.toString(16).padStart(6, '0')} 写入 ${done} B 后芯片拒收一页，从 0x${(a + done).toString(16).padStart(6, '0')} 续写 (${misses})`);
+                }
+                a += done;
+                // The bridge chews the rest of the aborted burst as commands and
+                // leaves one stale reply queued.  A full resync (which ends with
+                // a PING round trip behind those packets) waits for that to
+                // finish and consumes the stale reply, so the next command's
+                // early reply read is the real one.
+                try {
+                  await this.driver.resyncLink();
+                } catch (e) {
+                  this.log(`续写前重新同步失败: ${e.message}`);
+                }
+                continue;
+              }
+              if (err.reply) this.log(`加速命令原始回复: [${err.reply}]`);
+              await this.recoverAccelLink(`NOR 加速写入失败 (完成 ${done}B)`, err, performance.now() - tc);
+              if (++misses <= 3) {
+                this.log(`该命令未写入任何数据，20 ms 后重试 (${misses}/3)`);
+                await new Promise(r => setTimeout(r, 20));
+                continue;
+              }
               this.disableAccel(err);
-              useAccel = false;
-              await this.programBurstGeneric(addr, slice);
+              accelLoop = false;
+              this.log(`连续无进展，剩余 ${this.formatByteSize(total - a)} 改用通用路径`);
             }
-          } else {
-            await this.programBurstGeneric(addr, slice);
           }
-          this.updateProgressTelemetry(addr + slice.length, total, t0, slice.length, performance.now() - tc, '满速写 NOR');
+          await this.programBurstGeneric(a, this.mainBuffer.subarray(a, a + step));
+          this.updateProgressTelemetry(a + step, total, t0, step, performance.now() - tc, '满速写 NOR');
+          a += step;
         }
       } else if (this.currentChip.type === 'SPI_NAND') {
         await this.applySpiConfig();

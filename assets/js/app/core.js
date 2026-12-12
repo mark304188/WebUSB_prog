@@ -1,10 +1,10 @@
-import { CHIP_DATABASE } from '../chips.js?v=20261211i';
-import { detectLanguage } from '../i18n.js?v=20261211i';
-import { CH552HighSpeedDriver } from '../driver.js?v=20261211i';
+import { CHIP_DATABASE } from '../chips.js?v=20261213e';
+import { detectLanguage } from '../i18n.js?v=20261213e';
+import { CH552HighSpeedDriver } from '../driver.js?v=20261213e';
 
 // Web UI release version. Printed as the first console line so every copied
 // log identifies the build that produced it.
-export const APP_VERSION = '1.5';
+export const APP_VERSION = '1.6';
 
 // Main application controller. Behaviour is composed from the modules
 // under ./ (connection, chip, hex-editor, files, operations, status, ui).

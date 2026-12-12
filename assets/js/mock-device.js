@@ -1,4 +1,4 @@
-import { CH552_CONST } from './constants.js?v=20261211i';
+import { CH552_CONST } from './constants.js?v=20261213e';
 
 // Virtual CH552 bridge with a realistic USB throughput model.
 export class HighSpeedMockCH552Device {
@@ -69,7 +69,7 @@ export class HighSpeedMockCH552Device {
       buf[6] = 0x9C; // UEP2_3_MOD double buffer enabled
       buf[7] = 0x02; // UEP2_CTRL
       buf[8] = 0x02; // UEP3_CTRL
-      buf[12] = 0x03;
+      buf[12] = 0x00;
       buf[20] = 64;
       buf[21] = this.tick & 0xFF;
       buf[22] = (this.tick >> 8) & 0xFF;
@@ -88,6 +88,20 @@ export class HighSpeedMockCH552Device {
   }
 
   async transferOut(endpointNumber, data) {
+    // Serialise concurrent submissions: the real endpoint processes them in
+    // order, and pipelined writes (driver.sendPipelinedOut) overlap them.
+    const prev = this._outChain || Promise.resolve();
+    let release;
+    this._outChain = new Promise(r => { release = r; });
+    await prev;
+    try {
+      return await this.transferOutLocked(endpointNumber, data);
+    } finally {
+      release();
+    }
+  }
+
+  async transferOutLocked(endpointNumber, data) {
     const buf = new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength || data.length);
     this.ep3Count = (this.ep3Count + Math.max(1, Math.ceil(buf.length / 64))) & 0xFF;
     this.tick = (this.tick + 11) & 0xFFFF;
