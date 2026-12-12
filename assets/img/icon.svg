@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="网页烧录器">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e3a8a"/>
+      <stop offset="1" stop-color="#0ea5e9"/>
+    </linearGradient>
+  </defs>
+  <!-- rounded tile -->
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <!-- leads -->
+  <g fill="#e0f2fe">
+    <rect x="7.5" y="20.5" width="9.5" height="4.6" rx="2.3"/>
+    <rect x="7.5" y="29.7" width="9.5" height="4.6" rx="2.3"/>
+    <rect x="7.5" y="38.9" width="9.5" height="4.6" rx="2.3"/>
+    <rect x="47" y="20.5" width="9.5" height="4.6" rx="2.3"/>
+    <rect x="47" y="29.7" width="9.5" height="4.6" rx="2.3"/>
+    <rect x="47" y="38.9" width="9.5" height="4.6" rx="2.3"/>
+  </g>
+  <!-- package -->
+  <rect x="15" y="15" width="34" height="34" rx="7" fill="#f8fafc"/>
+  <!-- bolt -->
+  <path d="M33.2 20 L23.6 33.2 h6.5 L27.7 44 L40.4 29.6 h-7.2 z" fill="#1d4ed8"/>
+</svg>

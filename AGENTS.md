@@ -7,6 +7,7 @@
 ```text
 .
 ├── index.html                  # 页面结构（仅 HTML，不含内联脚本逻辑）
+├── favicon.ico                 # 32px 图标（沿用入口，兼容老浏览器）
 ├── assets/
 │   ├── css/
 │   │   ├── app.css             # 自定义样式（滚动条、Hex 单元格、ZIF 座等）
@@ -15,6 +16,7 @@
 │   │   └── tailwind.source.css # Tailwind 源入口
 │   ├── data/spiflash.json      # spiflash 生成的 SPI NOR/NAND 芯片库
 │   ├── fonts/                  # Inter / JetBrains Mono
+│   ├── img/                    # 站点图标：icon.svg + icon-32.png + icon-180.png
 │   └── js/
 │       ├── main.js             # 模块入口，加载芯片库并挂载 globalThis.app
 │       ├── constants.js        # CH552 协议常量与状态码
