@@ -1,6 +1,6 @@
-import { ProgrammerApp } from './core.js?v=20261213g';
-import { CHIP_DATABASE } from '../chips.js?v=20261213g';
-import { CH552_CONST } from '../constants.js?v=20261213g';
+import { ProgrammerApp } from './core.js?v=20261213j';
+import { CHIP_DATABASE } from '../chips.js?v=20261213j';
+import { CH552_CONST } from '../constants.js?v=20261213j';
 
 // High-level read / write / erase / verify / benchmark flows.
 Object.assign(ProgrammerApp.prototype, {
@@ -178,19 +178,37 @@ Object.assign(ProgrammerApp.prototype, {
     }
   },
 
+  /** Chip erase (C7h): WREN + one command, the die erases itself. */
+  async chipEraseGeneric() {
+    await this.driver.streamWrite([0xC7], null, { wren: true });
+    await this.waitNorEraseDone('全片擦除 (C7h)', { firstMs: 250, maxStepMs: 1000, timeoutMs: 300000 });
+  },
+
   /**
-   * Erase [0,total) on a SPI NOR chip: 64 KiB block erase (D8h) with 4 KiB
-   * sectors for the head/tail, which is what the reference tools do for this
-   * class of chip (~350 ms per 64 KiB block instead of 16 x ~66 ms sectors).
-   * If a block erase never starts, fall back to the firmware's own sector
-   * erase, then to plain per-sector SPI writes.
+   * Erase SPI NOR with the chip-erase command (C7h): a single WREN + C7h wipes
+   * the whole die, so every erase is a full-chip erase at the command level.
+   * If the part does not accept C7h, fall back to 64 KiB block erase (D8h)
+   * over the requested range with 4 KiB sectors for the head/tail, then to the
+   * firmware's sector erase, then to plain per-sector SPI writes.
    */
   async eraseNorRange(total, onBlock = null) {
     await this.applySpiConfig();
     await this.ensureNorWritable('擦除');
+    const t0 = performance.now();
+    this.log('擦除命令: Chip Erase (C7h, WREN + C7h, 整片)');
+    try {
+      await this.chipEraseGeneric();
+      await this.assertErased(0, total);
+      if (onBlock) onBlock(0, total, performance.now() - t0);
+      // C7h wipes the whole die, so the erased capacity is the chip size.
+      return Number(this.currentChip.size) || total;
+    } catch (err) {
+      this.log(`Chip Erase (C7h) 未完成 (${err.message})，回退到 64 KiB 块擦除 (D8h)`);
+    }
+
     const step = 262144;
     let accelEraseOk = this.canUseAccel();
-    this.log(`擦除模式: 64 KiB 块 (D8h) + 扇区补齐, 单次 ${this.formatByteSize(step)}`);
+    this.log(`擦除命令: 64 KiB 块擦除 (D8h) + 扇区补齐, 单次 ${this.formatByteSize(step)}`);
     for (let addr = 0; addr < total; addr += step) {
       if (this.abortRequested) throw new Error('用户中止擦除');
       const len = Math.min(step, total - addr);
@@ -214,6 +232,7 @@ Object.assign(ProgrammerApp.prototype, {
       await this.assertErased(addr, len);
       if (onBlock) onBlock(addr, len, performance.now() - tc);
     }
+    return total;
   },
 
   async applySpiConfig() {
@@ -396,6 +415,7 @@ Object.assign(ProgrammerApp.prototype, {
     const total = this.mainBuffer.length;
 
     this.log(`开始擦除芯片 [${this.currentChip.name}]...`);
+    let erasedBytes = total;
     try {
       if (this.currentChip.type === 'I2C') {
         await this.syncI2cConfigToDevice();
@@ -409,7 +429,7 @@ Object.assign(ProgrammerApp.prototype, {
           this.updateProgressTelemetry(addr + slice.length, total, t0, slice.length, performance.now() - tc, '擦除 I2C');
         }
       } else if (this.currentChip.type === 'SPI_NOR') {
-        await this.eraseNorRange(total, (addr, len, ms) => {
+        erasedBytes = await this.eraseNorRange(total, (addr, len, ms) => {
           this.updateProgressTelemetry(addr + len, total, t0, len, ms, '擦除 NOR');
         });
         this.log('擦除后已回读校验 (块首尾)；如需整片确认请再执行「空片检查」。');
@@ -432,8 +452,9 @@ Object.assign(ProgrammerApp.prototype, {
         }
       }
 
-      const elapsedSec = ((performance.now() - t0) / 1000).toFixed(2);
-      this.log(`芯片擦除成功! 耗时 ${elapsedSec} s${this.ch341Diag()}`);
+      const elapsedSec = Math.max(0.001, (performance.now() - t0) / 1000);
+      const speedKib = (erasedBytes / 1024) / elapsedSec;
+      this.log(`芯片擦除成功! 耗时 ${elapsedSec.toFixed(2)} s | 擦除 ${this.formatByteSize(erasedBytes)} | 等效速度: ${speedKib.toFixed(1)} KiB/s${this.ch341Diag()}`);
     } catch (err) {
       this.log(`擦除失败: ${err.message}${this.ch341Diag()}`);
     } finally {
