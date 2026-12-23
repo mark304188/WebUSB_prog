@@ -22,6 +22,20 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #64748b;
 }
+/* Mobile-only summary appended to the 芯片信息 title; hidden on desktop. */
+#chipInfoMobileSummary {
+  display: none;
+}
+/* Toolbar button group: wraps on desktop, swipes horizontally on mobile. */
+#toolbarScroll {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 /* Classic AsProgrammer Toolbar Button */
 .tb-btn {
   display: flex;
@@ -110,4 +124,293 @@ body {
   font-size: 11px;
   font-weight: 600;
   color: #334155;
+}
+
+/*==========================================================================*
+ * Mobile layout (<= 767px)                                                  *
+ *--------------------------------------------------------------------------*
+ * The desktop screen is a fixed-height split view; on a phone the same DOM  *
+ * becomes a vertical flow: compact one-row toolbar, accordion sidebar cards *
+ * (设备连接 open, 芯片信息 / ZIF folded), then the editor, status bar and    *
+ * log.  Everything here keys off ids/classes added in index.html so the     *
+ * desktop view is untouched.                                               *
+ *==========================================================================*/
+@media (max-width: 767px) {
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    height: 100dvh;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior: none;
+  }
+
+  /* Toolbar: buttons swipe horizontally in one row, language pill stays pinned */
+  #mainToolbar {
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding: 4px 6px;
+  }
+  #toolbarScroll {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 2px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  #toolbarScroll::-webkit-scrollbar {
+    display: none;
+  }
+  #toolbarScroll > .h-8 {
+    display: none;
+  }
+  #toolbarScroll .tb-btn {
+    flex: 0 0 auto;
+    min-width: 44px;
+    padding: 3px 4px;
+  }
+  #toolbarScroll .tb-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+  #toolbarScroll .tb-btn > span {
+    font-size: 9px;
+    margin-top: 1px;
+    white-space: nowrap;
+  }
+  #langSwitchBox {
+    padding: 2px 4px;
+    gap: 4px;
+  }
+  #langSwitchBox > div {
+    width: 62px;
+  }
+
+  /* Working area scrolls as one column */
+  #workspaceOuter {
+    /* Leave room for the fixed bottom progress bar. */
+    padding: 6px 6px calc(56px + env(safe-area-inset-bottom));
+    gap: 8px;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+
+  /* Sidebar cards fold into accordion rows with a full-width header bar */
+  #sidebar {
+    gap: 6px;
+    padding-top: 8px;
+  }
+  #sidebar .group-box.m-collapse {
+    padding: 10px;
+    overflow: hidden;
+  }
+  #sidebar .group-box.m-collapse > .group-box-title {
+    position: static;
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    gap: 2px;
+    margin: -10px -10px 8px;
+    padding: 9px 12px;
+    background: #eef2f7;
+    border-bottom: 1px solid #e2e8f0;
+    font-size: 12px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+  #sidebar .group-box.m-collapse > .group-box-title::after {
+    content: '▾';
+    flex: 0 0 auto;
+    margin-left: auto;
+    font-size: 10px;
+    color: #64748b;
+  }
+  #sidebar .group-box.m-collapse.m-collapsed {
+    padding: 0;
+  }
+  #sidebar .group-box.m-collapse.m-collapsed > .group-box-title {
+    margin: 0;
+    border-bottom: none;
+  }
+  #sidebar .group-box.m-collapse.m-collapsed > .group-box-title::after {
+    content: '▸';
+  }
+  #sidebar .group-box.m-collapsed > :not(.group-box-title) {
+    display: none;
+  }
+  #chipInfoMobileSummary {
+    display: inline;
+    min-width: 0;
+    font-weight: 400;
+    color: #64748b;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Editor: tab row + swipeable quick actions on their own lines */
+  #workspaceMain {
+    height: calc(100dvh - 120px);
+    min-height: 420px;
+  }
+  #hexTopBar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 4px 6px 0;
+  }
+  #workspaceTabs {
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  #workspaceTabs::-webkit-scrollbar {
+    display: none;
+  }
+  #workspaceTabs > button {
+    flex: 0 0 auto;
+  }
+  #hexToolsBar {
+    flex-wrap: wrap;
+    max-width: 100%;
+    padding-bottom: 4px;
+    gap: 4px;
+  }
+  #hexToolsBar > * {
+    flex: 0 0 auto;
+  }
+  #gotoAddrInput {
+    width: 3rem;
+  }
+  #searchHexInput {
+    width: 8rem;
+  }
+
+  /* Hex rows: smaller cells so more bytes fit before horizontal scrolling */
+  #hexScrollContainer {
+    -webkit-overflow-scrolling: touch;
+  }
+  #hexHeader {
+    font-size: 10px;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  #hexHeader > div:first-child {
+    width: 74px;
+    margin-right: 4px;
+    font-size: 9px;
+  }
+  #hexHeader > div:nth-child(2) {
+    gap: 2px;
+    margin-right: 6px;
+  }
+  #hexHeader > div:nth-child(2) > span {
+    width: 19px;
+    font-size: 9.5px;
+  }
+  #hexHeader > div:last-child > span {
+    width: 8px;
+    font-size: 9px;
+  }
+  #hexVisibleRows {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  #hexVisibleRows > div {
+    height: 20px;
+  }
+  #hexVisibleRows > div > div:first-child {
+    width: 74px;
+    margin-right: 4px;
+    padding-left: 3px;
+    padding-right: 2px;
+    font-size: 9px;
+  }
+  #hexVisibleRows > div > div:nth-child(2) {
+    gap: 2px;
+    margin-right: 6px;
+  }
+  .hex-cell {
+    width: 19px;
+    height: 20px;
+    font-size: 10px;
+  }
+  .ascii-cell {
+    width: 8px;
+    height: 20px;
+    font-size: 9.5px;
+  }
+
+  /* Status bar: facts on one row, progress + speed on their own row */
+  #statusBar {
+    padding: 4px 8px;
+    gap: 4px 8px;
+    font-size: 10px;
+  }
+  #statusBar > div {
+    white-space: nowrap;
+  }
+  #statusBar > div.w-\[1px\] {
+    display: none;
+  }
+  /* Progress bar + speed gauge stay pinned to the bottom of the viewport */
+  #statusProgressRow {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    min-width: 0;
+    gap: 6px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    background: #f1f5f9;
+    border-top: 1px solid #cbd5e1;
+    box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.1);
+  }
+  #speedBox {
+    min-width: 0;
+    padding: 2px 6px;
+    font-size: 10px;
+    gap: 4px;
+  }
+  #progressText {
+    font-size: 9px;
+  }
+
+  /* Log console: trimmed header so titles and buttons stay on one line */
+  #logBox {
+    height: 168px;
+  }
+  #logHeader {
+    padding: 3px 8px;
+    font-size: 10px;
+    gap: 2px 6px;
+  }
+  #capsSummaryText {
+    display: inline-block;
+    max-width: 46vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+  }
+  #logConsole {
+    padding: 6px 8px;
+    font-size: 10.5px;
+    line-height: 1.55;
+  }
+}
+
+@media (max-width: 360px) {
+  #sidebar .group-box.m-collapse > .group-box-title {
+    font-size: 11.5px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
 }

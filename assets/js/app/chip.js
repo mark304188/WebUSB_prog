@@ -1,5 +1,5 @@
-import { ProgrammerApp } from './core.js?v=20261213j';
-import { CHIP_DATABASE } from '../chips.js?v=20261213j';
+import { ProgrammerApp } from './core.js?v=20261213l';
+import { CHIP_DATABASE } from '../chips.js?v=20261213l';
 
 // Largest buffer we are willing to allocate. 1 GiB covers 8 Gbit parts and is
 // still comfortable for a desktop browser (Chrome's typed-array limit is 4 GiB).
@@ -118,6 +118,8 @@ Object.assign(ProgrammerApp.prototype, {
     document.getElementById('lblChipProtocol').textContent =
       chip.type === 'I2C' ? 'I2C (24Cxx EEPROM)' : (chip.type === 'SPI_NOR' ? 'SPI NOR Flash' : 'SPI NAND Flash');
     document.getElementById('lblBitCapacity').textContent = this.formatBits(chip.size);
+    const mobileSummary = document.getElementById('chipInfoMobileSummary');
+    if (mobileSummary) mobileSummary.textContent = ` · ${chip.name} ${this.formatBits(chip.size)}`;
     document.getElementById('lblVendor').textContent = chip.vendor;
     document.getElementById('inpChipSize').value = chip.size;
     document.getElementById('inpPageSize').value = chip.page;

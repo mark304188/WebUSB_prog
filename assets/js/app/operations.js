@@ -1,6 +1,6 @@
-import { ProgrammerApp } from './core.js?v=20261213j';
-import { CHIP_DATABASE } from '../chips.js?v=20261213j';
-import { CH552_CONST } from '../constants.js?v=20261213j';
+import { ProgrammerApp } from './core.js?v=20261213l';
+import { CHIP_DATABASE } from '../chips.js?v=20261213l';
+import { CH552_CONST } from '../constants.js?v=20261213l';
 
 // High-level read / write / erase / verify / benchmark flows.
 Object.assign(ProgrammerApp.prototype, {

@@ -1,9 +1,50 @@
-import { ProgrammerApp } from './core.js?v=20261213j';
-import { CHIP_DATABASE } from '../chips.js?v=20261213j';
-import { applyLanguage } from '../i18n.js?v=20261213j';
+import { ProgrammerApp } from './core.js?v=20261213l';
+import { CHIP_DATABASE } from '../chips.js?v=20261213l';
+import { applyLanguage } from '../i18n.js?v=20261213l';
 
 // Workspace tabs, dropdowns and chip selection modal.
 Object.assign(ProgrammerApp.prototype, {
+  /**
+   * Mobile (<= 767px): sidebar info cards fold into accordion rows so the hex
+   * editor is reachable without scrolling past ~700px of panels.  The
+   * 设备连接 card stays open; 芯片信息 and the ZIF socket start collapsed and
+   * remember what the user opened.  Desktop ignores all of it.
+   */
+  setupMobileLayout() {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const boxes = () => document.querySelectorAll('#sidebar .group-box.m-collapse');
+
+    const apply = () => {
+      boxes().forEach(box => {
+        if (mq.matches) {
+          if (!box.dataset.userToggled) box.classList.add('m-collapsed');
+        } else {
+          box.classList.remove('m-collapsed');
+        }
+      });
+    };
+
+    document.querySelectorAll('#sidebar .group-box.m-collapse').forEach(box => {
+      if (box.dataset.mobileBound) return;
+      box.dataset.mobileBound = '1';
+      box.addEventListener('click', (e) => {
+        if (!mq.matches) return;
+        const collapsed = box.classList.contains('m-collapsed');
+        if (!collapsed && !e.target.closest('.group-box-title')) return;
+        box.dataset.userToggled = '1';
+        box.classList.toggle('m-collapsed');
+      });
+    });
+
+    apply();
+    if (!this._mobileMqBound) {
+      this._mobileMqBound = true;
+      const onChange = () => { boxes().forEach(b => delete b.dataset.userToggled); apply(); };
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    }
+  },
+
   switchWorkspaceTab(tab) {
     if (tab === 'oob' && (this.currentChip.type !== 'SPI_NAND' || this.oobMode !== 'separate')) tab = 'hex';
     if ((tab === 'sniffer' || tab === 'ep0') && !this.showUsbDebug) tab = 'hex';

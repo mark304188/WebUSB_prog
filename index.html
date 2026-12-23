@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="WebUSB SPI NOR / SPI NAND / I2C 24Cxx 网页烧录器" />
   <title>网页烧录器 (SPI NOR / SPI NAND / I2C 24Cxx)</title>
-  <link rel="icon" type="image/svg+xml" href="./assets/img/icon.svg?v=20261213j" />
-  <link rel="icon" type="image/png" sizes="32x32" href="./assets/img/icon-32.png?v=20261213j" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./assets/img/icon-180.png?v=20261213j" />
+  <link rel="icon" type="image/svg+xml" href="./assets/img/icon.svg?v=20261213l" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./assets/img/icon-32.png?v=20261213l" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/img/icon-180.png?v=20261213l" />
   <meta name="theme-color" content="#1e3a8a" />
-  <link rel="stylesheet" href="./assets/css/tailwind.css?v=20261213j" />
-  <link rel="stylesheet" href="./assets/css/fonts.css?v=20261213j" />
-  <link rel="stylesheet" href="./assets/css/app.css?v=20261213j" />
+  <link rel="stylesheet" href="./assets/css/tailwind.css?v=20261213l" />
+  <link rel="stylesheet" href="./assets/css/fonts.css?v=20261213l" />
+  <link rel="stylesheet" href="./assets/css/app.css?v=20261213l" />
 </head>
 <body class="h-screen w-screen overflow-hidden flex flex-col">
 
@@ -20,7 +20,8 @@
 
 
   <!-- Classic AsProgrammer Icon Toolbar + High-Speed Pipeline Tuning Bar -->
-  <div class="bg-gradient-to-b from-[#f8fafc] to-[#e2e8f0] border-b border-slate-300 px-2 py-1 flex items-center gap-1 flex-wrap shrink-0 shadow-2xs">
+  <div id="mainToolbar" class="bg-gradient-to-b from-[#f8fafc] to-[#e2e8f0] border-b border-slate-300 px-2 py-1 flex items-center gap-1 flex-wrap shrink-0 shadow-2xs">
+    <div id="toolbarScroll" class="flex items-center gap-1">
     
     <!-- New / Fill Buffer -->
     <button onclick="app.clearBufferPrompt()" class="tb-btn" title="新建/清空主存储器缓冲区 (填充 0xFF / 0x00 / 随机值)">
@@ -210,8 +211,10 @@
       <span class="text-[11px] font-medium text-rose-700 mt-0.5">停止</span>
     </button>
 
+    </div>
+
     <!-- Language Switch (top right) -->
-    <div class="ml-auto flex items-center gap-2 bg-slate-200/80 border border-slate-300 rounded-md px-2 py-1">
+    <div id="langSwitchBox" class="ml-auto flex items-center gap-2 bg-slate-200/80 border border-slate-300 rounded-md px-2 py-1">
       <span class="text-[11px] font-semibold text-slate-600 max-md:hidden">语言 / Language</span>
       <div class="relative flex w-[76px] bg-slate-200 rounded-full p-0.5 text-[10px] font-semibold select-none">
         <span id="langThumb" class="absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-white shadow transition-transform"></span>
@@ -223,10 +226,10 @@
   </div>
 
   <!-- Main Workspace Split: Left Chip Panel + Right Editor/Log Area -->
-  <div class="flex-1 flex overflow-hidden p-1.5 gap-2 max-md:flex-col max-md:overflow-y-auto">
+  <div id="workspaceOuter" class="flex-1 flex overflow-hidden p-1.5 gap-2 max-md:flex-col max-md:overflow-y-auto">
 
     <!-- LEFT PANEL: Chip Info, Protocol Config & ZIF Socket Visualizer -->
-    <aside class="w-72 shrink-0 flex flex-col gap-2 overflow-y-auto pt-2 pr-0.5 max-md:w-full max-md:shrink-0 max-md:overflow-visible">
+    <aside id="sidebar" class="w-72 shrink-0 flex flex-col gap-2 overflow-y-auto pt-2 pr-0.5 max-md:w-full max-md:shrink-0 max-md:overflow-visible">
 
       <!-- Device Connection GroupBox -->
       <div class="group-box p-2.5 shadow-2xs">
@@ -341,8 +344,8 @@
       </div>
 
       <!-- Chip Information GroupBox -->
-      <div class="group-box p-2.5 shadow-2xs">
-        <span class="group-box-title">芯片信息</span>
+      <div id="boxChipInfo" class="group-box m-collapse p-2.5 shadow-2xs">
+        <span class="group-box-title" id="chipInfoTitle">芯片信息<span id="chipInfoMobileSummary"></span></span>
 
         <!-- Selected Chip Name Box with PDF Icon -->
         <div class="relative flex items-center bg-white border border-slate-300 rounded px-2 py-1.5 mb-2 shadow-2xs">
@@ -462,8 +465,8 @@
       </div>
 
       <!-- Classic TEXTOOL 8-Pin ZIF Socket Visual Component -->
-      <div class="group-box p-2.5 shadow-2xs flex flex-col items-center">
-        <span class="group-box-title">TEXTOOL 8-Pin 锁紧座引脚映射</span>
+      <div id="boxZifPinout" class="group-box m-collapse p-2.5 shadow-2xs flex flex-col items-center">
+        <span class="group-box-title" id="zifTitle">TEXTOOL 8-Pin 锁紧座引脚映射</span>
         
         <svg viewBox="0 0 250 112" class="w-full max-w-[240px] select-none drop-shadow-2xs">
           <!-- ZIF Lever Arm -->
@@ -546,15 +549,15 @@
     </aside>
 
     <!-- RIGHT WORKSPACE: Hex Editor Tabs, Live Speed Telemetry Bar & Bottom Log Console -->
-    <main class="flex-1 flex flex-col overflow-hidden gap-1.5 max-md:h-[78vh] max-md:w-full max-md:flex-none max-md:min-h-0 max-md:shrink-0">
+    <main id="workspaceMain" class="flex-1 flex flex-col overflow-hidden gap-1.5 max-md:h-[78vh] max-md:w-full max-md:flex-none max-md:min-h-0 max-md:shrink-0">
 
       <!-- Top Editor Card -->
       <div class="flex-1 bg-white border border-slate-300 rounded-md shadow-2xs flex flex-col overflow-hidden">
         
         <!-- Tabs & Hex Editor Utility Bar -->
-        <div class="bg-slate-100 border-b border-slate-300 px-2 pt-1 flex items-center justify-between flex-wrap gap-2 shrink-0">
+        <div id="hexTopBar" class="bg-slate-100 border-b border-slate-300 px-2 pt-1 flex items-center justify-between flex-wrap gap-2 shrink-0">
           <!-- Workspace Tabs -->
-          <div class="flex items-center gap-1 text-xs font-medium">
+          <div id="workspaceTabs" class="flex items-center gap-1 text-xs font-medium">
             <button id="tabMainMem" onclick="app.switchWorkspaceTab('hex')" class="px-3 py-1.5 rounded-t border border-b-0 border-slate-300 bg-white text-blue-700 font-semibold -mb-px">
               主存储器 (<span id="lblMainBufSize">8 MB</span>)
             </button>
@@ -572,7 +575,7 @@
           </div>
 
           <!-- Hex Editor Quick Actions -->
-          <div class="flex items-center gap-1.5 pb-1 text-xs flex-wrap">
+          <div id="hexToolsBar" class="flex items-center gap-1.5 pb-1 text-xs flex-wrap">
             <div class="flex items-center bg-white border border-slate-300 rounded overflow-hidden">
               <span class="px-1.5 text-[11px] text-slate-400 mono">0x</span>
               <input id="gotoAddrInput" type="text" placeholder="000000" onkeydown="if(event.key==='Enter') app.gotoAddress()" class="w-16 py-0.5 text-xs mono focus:outline-none" />
@@ -689,7 +692,7 @@
         </div>
 
         <!-- Status & Live High-Speed Telemetry Bar -->
-        <div class="bg-slate-100 border-t border-slate-300 px-2.5 py-1 flex items-center gap-2.5 text-xs mono shrink-0 flex-wrap">
+        <div id="statusBar" class="bg-slate-100 border-t border-slate-300 px-2.5 py-1 flex items-center gap-2.5 text-xs mono shrink-0 flex-wrap">
           <div class="flex items-center gap-1">
             <span class="text-slate-500">地址:</span>
             <span id="lblCursorAddr" class="font-semibold text-blue-700">0x00000000</span>
@@ -707,12 +710,12 @@
           <div class="h-3.5 w-[1px] bg-slate-300"></div>
 
           <!-- Progress Bar & Instantaneous / Average Speed Gauge -->
-          <div class="flex-1 flex items-center gap-2 min-w-[260px]">
+          <div id="statusProgressRow" class="flex-1 flex items-center gap-2 min-w-[260px]">
             <div class="flex-1 h-4 bg-slate-200 border border-slate-300 rounded overflow-hidden relative">
               <div id="progressBar" class="h-full bg-gradient-to-r from-emerald-500 via-teal-500 to-blue-600 transition-all duration-75" style="width: 0%"></div>
               <span id="progressText" class="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-slate-900 drop-shadow-2xs">就绪 (Idle)</span>
             </div>
-            <div class="flex items-center gap-1.5 bg-slate-900 text-emerald-400 px-2 py-0.5 rounded text-[11px] font-bold min-w-[175px] justify-between">
+            <div id="speedBox" class="flex items-center gap-1.5 bg-slate-900 text-emerald-400 px-2 py-0.5 rounded text-[11px] font-bold min-w-[175px] justify-between">
               <span id="speedInstantLabel">瞬时: 0.0 KiB/s</span>
               <span class="text-slate-500">|</span>
               <span id="speedAvgLabel" class="text-amber-300">均值: 0.0</span>
@@ -722,8 +725,8 @@
       </div>
 
       <!-- Bottom Log Console (AsProgrammer Style) -->
-      <div class="h-44 bg-white border border-slate-300 rounded-md shadow-2xs flex flex-col overflow-hidden shrink-0">
-        <div class="bg-slate-100 border-b border-slate-200 px-2.5 py-1 flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-600">
+      <div id="logBox" class="h-44 bg-white border border-slate-300 rounded-md shadow-2xs flex flex-col overflow-hidden shrink-0">
+        <div id="logHeader" class="bg-slate-100 border-b border-slate-200 px-2.5 py-1 flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-600">
           <div class="flex items-center gap-3">
             <span class="font-semibold">烧录器输出日志 (Programmer Console)</span>
             <span id="capsSummaryText" class="mono text-[10px] text-slate-500">CAPS: 等待连接...</span>
@@ -782,6 +785,6 @@
     </div>
   </div>
 
-  <script type="module" src="./assets/js/main.js?v=20261213j"></script>
+  <script type="module" src="./assets/js/main.js?v=20261213l"></script>
 </body>
 </html>
